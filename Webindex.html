@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, viewport-fit=cover">
+    <title>💖 YUNIMAN COSMETIC - Kasir Cantik</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Poppins', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+        }
+
+        body {
+            background: linear-gradient(145deg, #fef9f8 0%, #ffe6f0 100%);
+            padding: 16px;
+            min-height: 100vh;
+        }
+
+        .dashboard {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            gap: 20px;
+        }
+
+        .left-panel {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 32px;
+            box-shadow: 0 25px 50px -12px rgba(214, 51, 108, 0.2);
+            padding: 20px;
+            border: 1px solid rgba(255, 183, 197, 0.6);
+        }
+
+        .right-panel {
+            background: linear-gradient(135deg, #ffffff, #fff9fc);
+            border-radius: 32px;
+            box-shadow: 0 25px 40px -12px rgba(214, 51, 108, 0.25);
+            padding: 20px;
+            border: 1px solid #ffcdd9;
+            height: fit-content;
+            position: sticky;
+            top: 16px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .logo-wrapper {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+        .logo-icon {
+            font-size: 40px;
+            animation: gentleFloat 3s ease-in-out infinite;
+        }
+        @keyframes gentleFloat {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-5px); }
+        }
+        .header h1 {
+            font-size: 1.6rem;
+            background: linear-gradient(135deg, #d6336c, #b56576);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            font-weight: 700;
+        }
+        .header p {
+            color: #aa7a8c;
+            font-weight: 500;
+            font-size: 0.75rem;
+        }
+        .badge-beauty {
+            background: #ffdee9;
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 60px;
+            font-size: 0.65rem;
+            color: #d6336c;
+            font-weight: 600;
+            margin-top: 6px;
+        }
+
+        .form-card {
+            background: #ffffffdd;
+            border-radius: 24px;
+            padding: 16px;
+            margin-bottom: 20px;
+            border: 1px solid #ffcdd9;
+        }
+        .form-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .form-group {
+            flex: 1;
+            min-width: 120px;
+        }
+        .form-group label {
+            display: block;
+            font-size: 0.65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #b56576;
+            margin-bottom: 4px;
+        }
+        .form-group input, .form-group select {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1.5px solid #f3cdd8;
+            border-radius: 24px;
+            font-size: 0.8rem;
+            background: white;
+            transition: 0.2s;
+            outline: none;
+        }
+        .form-group input:focus, .form-group select:focus {
+            border-color: #d6336c;
+            box-shadow: 0 0 0 3px rgba(214,51,108,0.15);
+        }
+        .btn-hitung {
+            background: linear-gradient(95deg, #d6336c, #b56576);
+            border: none;
+            padding: 8px 16px;
+            border-radius: 40px;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: 0.2s;
+            width: 100%;
+            margin-top: 22px;
+        }
+        .btn-hitung:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(214,51,108,0.4);
+        }
+
+        /* Tabel Responsif */
+        .table-wrapper {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .beauty-table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 500px;
+        }
+        .beauty-table thead th {
+            background: #ffecf0;
+            color: #a23d62;
+            padding: 10px 6px;
+            font-weight: 700;
+            font-size: 0.75rem;
+            text-align: center;
+        }
+        .beauty-table td {
+            padding: 10px 6px;
+            text-align: center;
+            border-bottom: 1px solid #ffe2ea;
+            font-weight: 500;
+            font-size: 0.8rem;
+        }
+        .aksi-hapus {
+            background: #ffb7c5;
+            padding: 4px 12px;
+            border-radius: 30px;
+            text-decoration: none;
+            color: #a1234e;
+            font-weight: bold;
+            font-size: 0.65rem;
+            transition: 0.2s;
+            display: inline-block;
+            cursor: pointer;
+        }
+        .aksi-hapus:hover {
+            background: #d6336c;
+            color: white;
+        }
+
+        .info-kasir {
+            background: #fff0f5;
+            padding: 10px 16px;
+            border-radius: 24px;
+            margin-bottom: 16px;
+            text-align: center;
+            font-size: 0.85rem;
+        }
+        .info-kasir span {
+            font-weight: 700;
+            color: #d6336c;
+        }
+        .total-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 6px 0;
+            border-bottom: 1px solid #ffe2ea;
+        }
+        .total-label {
+            font-weight: 600;
+            color: #8f5e72;
+            font-size: 0.85rem;
+        }
+        .total-value {
+            font-weight: 700;
+            color: #2d2a2b;
+            font-size: 0.9rem;
+        }
+        .grand-total-label, .grand-total-value {
+            font-size: 1.1rem;
+            font-weight: 800;
+            color: #d6336c;
+        }
+        .bayar-group {
+            margin-top: 16px;
+        }
+        .bayar-input {
+            width: 100%;
+            padding: 12px 16px;
+            border-radius: 50px;
+            border: 2px solid #f3cdd8;
+            font-size: 1rem;
+            text-align: right;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+        .btn-bayar {
+            background: #2b9c76;
+            border: none;
+            padding: 12px;
+            border-radius: 50px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            font-size: 0.9rem;
+            margin-bottom: 8px;
+        }
+        .btn-reset {
+            background: #ac8d9b;
+            border: none;
+            padding: 10px;
+            border-radius: 50px;
+            color: white;
+            font-weight: bold;
+            width: 100%;
+            cursor: pointer;
+        }
+        .discount-row {
+            background: #fff0f5;
+            border-radius: 60px;
+            padding: 8px 12px;
+            margin: 12px 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .discount-row input {
+            width: 80px;
+            padding: 8px;
+            border-radius: 30px;
+            border: 1px solid #f3cdd8;
+            text-align: center;
+            font-size: 0.9rem;
+            font-weight: bold;
+        }
+        .btn-apply {
+            background: #b56576;
+            border: none;
+            padding: 6px 16px;
+            border-radius: 30px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+            font-size: 0.8rem;
+        }
+        .btn-apply:hover {
+            background: #d6336c;
+            transform: scale(1.02);
+        }
+        .kembalian {
+            font-size: 1.1rem;
+            font-weight: 800;
+            color: #2b9c76;
+            text-align: center;
+            margin-top: 12px;
+            padding: 8px;
+            background: #e8f5e9;
+            border-radius: 40px;
+        }
+        .error {
+            color: #d6336c;
+            text-align: center;
+            margin-top: 8px;
+            font-weight: 600;
+            font-size: 0.8rem;
+        }
+        
+        /* Modal Struk */
+        .modal-struk {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            padding: 16px;
+            overflow-y: auto;
+        }
+        .modal-struk.show {
+            display: flex;
+        }
+        .modal-content {
+            max-width: 420px;
+            width: 100%;
+            background: transparent;
+            border-radius: 28px;
+            animation: modalFadeIn 0.3s ease;
+        }
+        @keyframes modalFadeIn {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+        .struk-card {
+            background: #fff9f0;
+            border-radius: 24px;
+            padding: 20px;
+            border: 1px solid #ffb7c5;
+            font-family: 'Courier New', monospace;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+        }
+        .btn-close-struk {
+            display: block;
+            width: 100%;
+            margin-top: 16px;
+            background: #d6336c;
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 40px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        .btn-print-struk {
+            display: block;
+            width: 100%;
+            margin-top: 10px;
+            background: #2b9c76;
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 40px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        .btn-group-struk {
+            display: flex;
+            gap: 10px;
+            margin-top: 16px;
+        }
+        .btn-group-struk button {
+            flex: 1;
+        }
+        
+        /* Smooth scroll behavior */
+        html {
+            scroll-behavior: smooth;
+        }
+        
+        @media (max-width: 900px) {
+            body {
+                padding: 12px;
+            }
+            .dashboard {
+                grid-template-columns: 1fr;
+                gap: 16px;
+            }
+            .right-panel {
+                position: static;
+            }
+            .left-panel {
+                padding: 16px;
+            }
+            .logo-icon {
+                font-size: 32px;
+            }
+            .header h1 {
+                font-size: 1.3rem;
+            }
+        }
+        
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            .modal-struk, .modal-struk * {
+                visibility: visible;
+            }
+            .modal-struk {
+                position: absolute;
+                top: 0;
+                left: 0;
+                width: 100%;
+                background: white;
+                padding: 0;
+                margin: 0;
+            }
+            .modal-content {
+                max-width: 100%;
+                margin: 0;
+            }
+            .btn-close-struk, .btn-print-struk, .btn-group-struk {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="dashboard">
+    <!-- LEFT PANEL -->
+    <div class="left-panel">
+        <div class="header">
+            <div class="logo-wrapper">
+                <div class="logo-icon">💄🌸</div>
+                <div>
+                    <h1>YUNIMAN COSMETIC</h1>
+                    <p>✨ Glow Up Your Beauty ✨</p>
+                </div>
+                <div class="logo-icon">✨💖</div>
+            </div>
+            <div class="badge-beauty">🌸 Official Beauty Store | Since 2024 🌸</div>
+        </div>
+
+        <!-- FORM TAMBAH PRODUK -->
+        <div class="form-card">
+            <div class="form-row">
+                <div class="form-group">
+                    <label>👩‍🎨 Kasir</label>
+                    <input type="text" id="nama_kasir" placeholder="Nama Kasir">
+                </div>
+                <div class="form-group">
+                    <label>💄 Produk</label>
+                    <select id="produk_select" onchange="updateHarga()">
+                        <option value="- Pilih Produk -">- Pilih Produk -</option>
+                        <option value="❤️ Lipstick Matte" data-harga="125000">❤️ Lipstick Matte - Rp 125.000</option>
+                        <option value="💄 Lip Cream Velvet" data-harga="89000">💄 Lip Cream Velvet - Rp 89.000</option>
+                        <option value="✨ Foundation Liquid" data-harga="185000">✨ Foundation Liquid - Rp 185.000</option>
+                        <option value="🎨 Cushion Foundation" data-harga="155000">🎨 Cushion Foundation - Rp 155.000</option>
+                        <option value="👁️ Maskara Waterproof" data-harga="75000">👁️ Maskara Waterproof - Rp 75.000</option>
+                        <option value="✏️ Eyeliner Pen" data-harga="65000">✏️ Eyeliner Pen - Rp 65.000</option>
+                        <option value="🌸 Blush On Powder" data-harga="95000">🌸 Blush On Powder - Rp 95.000</option>
+                        <option value="🌈 Eyeshadow Palette" data-harga="210000">🌈 Eyeshadow Palette - Rp 210.000</option>
+                        <option value="💧 Facial Wash" data-harga="55000">💧 Facial Wash - Rp 55.000</option>
+                        <option value="🧴 Sunscreen SPF 50" data-harga="125000">🧴 Sunscreen SPF 50 - Rp 125.000</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>💰 Harga</label>
+                    <input type="number" id="harga_item" step="500" value="0">
+                </div>
+                <div class="form-group">
+                    <label>🔢 Jumlah</label>
+                    <input type="number" id="jumlah_item" min="1" value="1">
+                </div>
+                <div class="form-group">
+                    <button onclick="tambahItem()" class="btn-hitung">➕ Tambah ke Keranjang</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- TABEL KERANJANG RESPONSIF -->
+        <div class="table-wrapper">
+            <table class="beauty-table">
+                <thead>
+                    <tr><th>Produk</th><th>Harga</th><th>Qty</th><th>Total</th><th>Aksi</th></tr>
+                </thead>
+                <tbody id="keranjang_tbody">
+                    <tr><td colspan="5" style="text-align:center; padding:40px;">✨ Keranjang belanja masih kosong ✨</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- RIGHT PANEL - TOTAL & BAYAR -->
+    <div class="right-panel">
+        <div class="info-kasir">
+            🎀 Kasir: <span id="kasir_display">Belum diisi</span>
+        </div>
+
+        <div class="total-row">
+            <span class="total-label">🛍️ Subtotal</span>
+            <span class="total-value" id="subtotal_display">Rp 0</span>
+        </div>
+
+        <!-- FORM DISKON -->
+        <div class="discount-row">
+            <span style="font-weight:600;">🏷️ Diskon</span>
+            <input type="number" id="diskon_input" min="0" max="100" value="0" step="1">
+            <span>%</span>
+            <button onclick="terapkanDiskon()" class="btn-apply">✨ Terapkan</button>
+        </div>
+
+        <div class="total-row">
+            <span class="total-label">💸 Diskon (<span id="diskon_persen_display">0</span>%)</span>
+            <span class="total-value" id="diskon_nilai_display">-Rp 0</span>
+        </div>
+
+        <div class="total-row">
+            <span class="total-label">📋 PPN 11%</span>
+            <span class="total-value" id="ppn_display">Rp 0</span>
+        </div>
+
+        <div class="total-row" style="border-bottom: 2px solid #d6336c; margin-top: 8px; padding-bottom: 12px;">
+            <span class="total-label grand-total-label">💎 GRAND TOTAL</span>
+            <span class="total-value grand-total-value" id="grand_total_display">Rp 0</span>
+        </div>
+
+        <div class="bayar-group">
+            <label style="font-weight:700; margin-bottom:8px; display:block;">💵 Nominal Bayar</label>
+            <input type="text" id="bayar_display" class="bayar-input" placeholder="Rp 0" autocomplete="off" oninput="handleBayarInput(this)">
+            <button onclick="prosesBayar()" class="btn-bayar">✅ Bayar & Cetak Struk</button>
+            <button onclick="resetTransaksi()" class="btn-reset">🗑 Reset Transaksi</button>
+        </div>
+        <div id="message_area"></div>
+
+        <div style="text-align: center; margin-top: 16px; font-size: 9px; color:#c08397;">
+            ✨ Happy Shopping at YUNIMAN COSMETIC ✨
+        </div>
+    </div>
+</div>
+
+<!-- MODAL STRUK (TETAP BERTAHAN SAMPAI DITUTUP) -->
+<div id="modalStruk" class="modal-struk">
+    <div class="modal-content" id="strukContent">
+        <!-- Isi struk akan diisi JavaScript -->
+    </div>
+</div>
+
+<script>
+    // Data storage
+    let items = [];
+    let diskonPersen = 0;
+    let namaKasir = '';
+    let currentStrukData = null;
+    let scrollPosition = 0;
+
+    // DOM Elements
+    const keranjangTbody = document.getElementById('keranjang_tbody');
+    const subtotalDisplay = document.getElementById('subtotal_display');
+    const diskonPersenDisplay = document.getElementById('diskon_persen_display');
+    const diskonNilaiDisplay = document.getElementById('diskon_nilai_display');
+    const ppnDisplay = document.getElementById('ppn_display');
+    const grandTotalDisplay = document.getElementById('grand_total_display');
+    const kasirDisplay = document.getElementById('kasir_display');
+    const messageArea = document.getElementById('message_area');
+    const namaKasirInput = document.getElementById('nama_kasir');
+    const diskonInput = document.getElementById('diskon_input');
+    const bayarDisplay = document.getElementById('bayar_display');
+    const modalStruk = document.getElementById('modalStruk');
+
+    // Helper Functions
+    function formatRupiah(angka) {
+        if (angka === '' || angka === null || isNaN(angka)) return '0';
+        let sisa = Math.floor(Math.abs(angka)).toString();
+        let rupiah = '';
+        while (sisa.length > 3) {
+            rupiah = '.' + sisa.substr(sisa.length - 3) + rupiah;
+            sisa = sisa.substr(0, sisa.length - 3);
+        }
+        rupiah = sisa + rupiah;
+        return rupiah;
+    }
+
+    function formatRupiahDisplay(angka) {
+        return 'Rp ' + formatRupiah(angka);
+    }
+
+    function hitungTotal() {
+        let subtotal = 0;
+        for (let item of items) {
+            subtotal += item.harga * item.qty;
+        }
+        let diskonNilai = subtotal * (diskonPersen / 100);
+        let afterDiskon = subtotal - diskonNilai;
+        let ppn = afterDiskon * 0.11;
+        let grandTotal = afterDiskon + ppn;
+        return {
+            subtotal: subtotal,
+            diskonNilai: diskonNilai,
+            afterDiskon: afterDiskon,
+            ppn: ppn,
+            grandTotal: grandTotal
+        };
+    }
+
+    function updateTampilan() {
+        namaKasir = namaKasirInput.value;
+        kasirDisplay.innerText = namaKasir || 'Belum diisi';
+        
+        if (items.length === 0) {
+            keranjangTbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:40px;">✨ Keranjang belanja masih kosong ✨</td></tr>';
+        } else {
+            let html = '';
+            for (let i = 0; i < items.length; i++) {
+                let item = items[i];
+                let totalItem = item.harga * item.qty;
+                html += `<tr>
+                    <td>${escapeHtml(item.barang)}</td>
+                    <td>${formatRupiahDisplay(item.harga)}</td>
+                    <td>${item.qty}</td>
+                    <td>${formatRupiahDisplay(totalItem)}</td>
+                    <td><a class="aksi-hapus" onclick="hapusItem(${i})">Hapus</a></td>
+                </tr>`;
+            }
+            keranjangTbody.innerHTML = html;
+        }
+        
+        let total = hitungTotal();
+        subtotalDisplay.innerText = formatRupiahDisplay(total.subtotal);
+        diskonPersenDisplay.innerText = diskonPersen;
+        diskonNilaiDisplay.innerText = '- ' + formatRupiahDisplay(total.diskonNilai);
+        ppnDisplay.innerText = formatRupiahDisplay(total.ppn);
+        grandTotalDisplay.innerText = formatRupiahDisplay(total.grandTotal);
+        
+        if (!messageArea.innerHTML.includes('kurang')) {
+            messageArea.innerHTML = '';
+        }
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+
+    function updateHarga() {
+        const select = document.getElementById('produk_select');
+        const hargaInput = document.getElementById('harga_item');
+        const selectedOption = select.options[select.selectedIndex];
+        if (selectedOption && selectedOption.value && selectedOption.value !== '- Pilih Produk -') {
+            const hargaAttr = selectedOption.getAttribute('data-harga');
+            if (hargaAttr) hargaInput.value = hargaAttr;
+        } else {
+            hargaInput.value = '';
+        }
+    }
+
+    function saveScrollPosition() {
+        scrollPosition = window.pageYOffset || document.documentElement.scrollTop;
+    }
+
+    function restoreScrollPosition() {
+        setTimeout(function() {
+            window.scrollTo({
+                top: scrollPosition,
+                behavior: 'instant'
+            });
+        }, 50);
+    }
+
+    function tambahItem() {
+        const produkSelect = document.getElementById('produk_select');
+        const nama_produk = produkSelect.value;
+        const harga = parseFloat(document.getElementById('harga_item').value);
+        const jumlah = parseInt(document.getElementById('jumlah_item').value);
+        
+        if (nama_produk === '' || nama_produk === '- Pilih Produk -' || isNaN(harga) || harga <= 0 || isNaN(jumlah) || jumlah <= 0) {
+            alert('Mohon pilih produk dan isi harga serta jumlah dengan benar!');
+            return;
+        }
+        
+        items.push({
+            barang: nama_produk,
+            harga: harga,
+            qty: jumlah
+        });
+        
+        produkSelect.value = '- Pilih Produk -';
+        document.getElementById('harga_item').value = '0';
+        document.getElementById('jumlah_item').value = '1';
+        
+        updateTampilan();
+    }
+
+    function hapusItem(index) {
+        if (confirm('Hapus item ini?')) {
+            items.splice(index, 1);
+            updateTampilan();
+        }
+    }
+
+    function terapkanDiskon() {
+        let diskon_baru = parseInt(diskonInput.value);
+        if (isNaN(diskon_baru)) diskon_baru = 0;
+        if (diskon_baru >= 0 && diskon_baru <= 100) {
+            diskonPersen = diskon_baru;
+            updateTampilan();
+        } else {
+            alert('Diskon harus antara 0-100%');
+        }
+    }
+
+    function handleBayarInput(input) {
+        let rawValue = input.value.replace(/\./g, '').replace(/[^\d]/g, '');
+        let formatted = formatRupiah(rawValue);
+        input.value = formatted;
+    }
+
+    function getBayarNumeric() {
+        let raw = bayarDisplay.value.replace(/\./g, '').replace(/[^\d]/g, '');
+        return raw === '' ? 0 : parseInt(raw, 10);
+    }
+
+    function prosesBayar() {
+        let bayar = getBayarNumeric();
+        let total = hitungTotal();
+        let grand_total = total.grandTotal;
+        
+        if (bayar >= grand_total) {
+            let kembalian = bayar - grand_total;
+            
+            currentStrukData = {
+                nama_kasir: namaKasir || 'Tidak diisi',
+                items: JSON.parse(JSON.stringify(items)),
+                subtotal: total.subtotal,
+                diskon_persen: diskonPersen,
+                diskon_nilai: total.diskonNilai,
+                ppn: total.ppn,
+                grand_total: grand_total,
+                bayar: bayar,
+                kembalian: kembalian,
+                waktu: new Date().toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'medium' })
+            };
+            
+            // Reset transaksi
+            items = [];
+            diskonPersen = 0;
+            namaKasir = '';
+            namaKasirInput.value = '';
+            diskonInput.value = '0';
+            bayarDisplay.value = '';
+            updateTampilan();
+            
+            // Tampilkan modal struk
+            tampilkanStruk(currentStrukData);
+        } else {
+            messageArea.innerHTML = '<div class="error">💸 Uang yang dibayarkan kurang!</div>';
+            setTimeout(() => {
+                if (messageArea.innerHTML.includes('kurang')) messageArea.innerHTML = '';
+            }, 3000);
+        }
+    }
+
+    function tampilkanStruk(data) {
+        // Simpan posisi scroll sebelum modal terbuka
+        saveScrollPosition();
+        
+        let itemsHtml = '';
+        for (let item of data.items) {
+            itemsHtml += `<tr>
+                <td>${escapeHtml(item.barang)}</td>
+                <td>${formatRupiahDisplay(item.harga)}</td>
+                <td>${item.qty}</td>
+                <td>${formatRupiahDisplay(item.harga * item.qty)}</td>
+            </tr>`;
+        }
+        
+        let strukHtml = `
+            <div class="struk-card">
+                <div style="text-align: center; font-size: 48px; margin-bottom: 5px;">💄🌸</div>
+                <h3 style="text-align: center; color: #d6336c; font-size: 20px; margin: 5px 0;">YUNIMAN COSMETIC</h3>
+                <p style="text-align: center; color: #b56576; font-size: 11px; margin-bottom: 15px;">Jl. Cantik Raya No. 88 | 💖 Be Your Best Beauty</p>
+                <p>${data.waktu}</p>
+                <p>Kasir: ${escapeHtml(data.nama_kasir)}</p>
+                <hr style="border-top: 1px dashed #e2b4bd; margin: 10px 0;">
+                <table style="width: 100%; font-size: 11px; border-collapse: collapse;">
+                    <thead><tr><th>Produk</th><th>Harga</th><th>Qty</th><th>Total</th></tr></thead>
+                    <tbody>${itemsHtml}</tbody>
+                </table>
+                <hr style="border-top: 1px dashed #e2b4bd; margin: 10px 0;">
+                <p>Subtotal: ${formatRupiahDisplay(data.subtotal)}</p>
+                <p>Diskon (${data.diskon_persen}%): -${formatRupiahDisplay(data.diskon_nilai)}</p>
+                <p>PPN 11%: ${formatRupiahDisplay(data.ppn)}</p>
+                <hr style="border-top: 1px dashed #e2b4bd; margin: 10px 0;">
+                <p style="font-weight: bold; font-size: 16px; text-align: center; color: #d6336c;">💎 GRAND TOTAL: ${formatRupiahDisplay(data.grand_total)}</p>
+                <p>Bayar: ${formatRupiahDisplay(data.bayar)}</p>
+                <p>Kembalian: ${formatRupiahDisplay(data.kembalian)}</p>
+                <hr style="border-top: 1px dashed #e2b4bd; margin: 10px 0;">
+                <p style="text-align: center; margin-top: 15px; font-size: 11px; color: #b56576;">✨ Terima Kasih ✨<br>🌟 Kecantikanmu adalah prioritas kami 🌟</p>
+                <div class="btn-group-struk">
+                    <button class="btn-print-struk" onclick="printStruk()">🖨 Cetak Struk</button>
+                    <button class="btn-close-struk" onclick="tutupStruk()">✖ Tutup</button>
+                </div>
+            </div>
+        `;
+        
+        document.getElementById('strukContent').innerHTML = strukHtml;
+        modalStruk.classList.add('show');
+    }
+
+    function printStruk() {
+        const strukCard = document.querySelector('#strukContent .struk-card');
+        const printContent = strukCard.cloneNode(true);
+        
+        // Hapus tombol dari print
+        const btns = printContent.querySelectorAll('.btn-group-struk, .btn-print-struk, .btn-close-struk');
+        btns.forEach(btn => btn.remove());
+        
+        const printWindow = window.open('', '_blank');
+        printWindow.document.write(`
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>🧾 Struk YUNIMAN COSMETIC</title>
+                <style>
+                    * { margin: 0; padding: 0; box-sizing: border-box; }
+                    body { 
+                        background: white; 
+                        font-family: 'Courier New', monospace;
+                        display: flex;
+                        justify-content: center;
+                        align-items: center;
+                        min-height: 100vh;
+                        padding: 20px;
+                    }
+                    .struk-card {
+                        background: #fff9f0;
+                        width: 380px;
+                        border-radius: 24px;
+                        padding: 20px;
+                        border: 1px solid #ffb7c5;
+                        margin: 0 auto;
+                    }
+                    @media print {
+                        body { padding: 0; margin: 0; }
+                        .struk-card { box-shadow: none; border: 1px solid #ccc; }
+                    }
+                </style>
+            </head>
+            <body>
+                ${printContent.outerHTML}
+            </body>
+            </html>
+        `);
+        printWindow.document.close();
+        printWindow.print();
+        
+        // Setelah print, fokus kembali ke modal
+        printWindow.onafterprint = function() {
+            printWindow.close();
+        };
+    }
+
+    function tutupStruk() {
+        modalStruk.classList.remove('show');
+        currentStrukData = null;
+        // Kembalikan posisi scroll seperti sebelum modal terbuka
+        restoreScrollPosition();
+        // Fokus ke input nama kasir untuk transaksi berikutnya
+        setTimeout(function() {
+            namaKasirInput.focus();
+        }, 100);
+    }
+
+    function resetTransaksi() {
+        if (confirm('Reset semua transaksi?')) {
+            items = [];
+            diskonPersen = 0;
+            namaKasir = '';
+            namaKasirInput.value = '';
+            diskonInput.value = '0';
+            bayarDisplay.value = '';
+            updateTampilan();
+            messageArea.innerHTML = '';
+            // Fokus ke input nama kasir
+            namaKasirInput.focus();
+        }
+    }
+
+    // Initialize
+    updateTampilan();
+    
+    namaKasirInput.addEventListener('input', function() {
+        updateTampilan();
+    });
+    
+    document.getElementById('jumlah_item').addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') tambahItem();
+    });
+    
+    diskonInput.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') terapkanDiskon();
+    });
+    
+    bayarDisplay.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') prosesBayar();
+    });
+    
+    // Tutup modal klik di luar
+    modalStruk.addEventListener('click', function(e) {
+        if (e.target === modalStruk) {
+            tutupStruk();
+        }
+    });
+    
+    // Fokus ke input nama kasir saat halaman dimuat
+    window.addEventListener('load', function() {
+        namaKasirInput.focus();
+    });
+</script>
+</body>
+</html>
