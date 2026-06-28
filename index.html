@@ -1,944 +1,1947 @@
+<?php
+session_start();
+
+// ============================================================
+// DATABASE SQLite
+// ============================================================
+$db_file = __DIR__ . '/toko_bedak.db';
+$db = new SQLite3($db_file);
+$db->enableExceptions(true);
+$db->exec("PRAGMA journal_mode=WAL;");
+
+$db->exec("CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    role TEXT DEFAULT 'user',
+    nama TEXT,
+    telepon TEXT,
+    alamat TEXT,
+    foto_profil TEXT,
+    toko_nama TEXT,
+    toko_deskripsi TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)");
+// Migrasi kolom baru jika DB lama sudah ada
+try{$db->exec("ALTER TABLE users ADD COLUMN foto_profil TEXT");}catch(Exception $e){}
+try{$db->exec("ALTER TABLE users ADD COLUMN toko_nama TEXT");}catch(Exception $e){}
+try{$db->exec("ALTER TABLE users ADD COLUMN toko_deskripsi TEXT");}catch(Exception $e){}
+$db->exec("CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nama TEXT NOT NULL,
+    deskripsi TEXT,
+    harga REAL NOT NULL,
+    harga_coret REAL DEFAULT 0,
+    stok INTEGER DEFAULT 0,
+    foto TEXT,
+    kategori TEXT,
+    merek TEXT,
+    berat TEXT,
+    terjual INTEGER DEFAULT 0,
+    aktif INTEGER DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)");
+$db->exec("CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    kode_order TEXT,
+    total REAL NOT NULL,
+    status TEXT DEFAULT 'selesai',
+    metode_bayar TEXT DEFAULT 'tunai',
+    catatan TEXT,
+    alamat_kirim TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)");
+$db->exec("CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER,
+    product_id INTEGER,
+    qty INTEGER,
+    harga REAL,
+    subtotal REAL
+)");
+$db->exec("CREATE TABLE IF NOT EXISTS cart (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    product_id INTEGER,
+    qty INTEGER DEFAULT 1
+)");
+$db->exec("CREATE TABLE IF NOT EXISTS ulasan (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER,
+    user_id INTEGER,
+    rating INTEGER DEFAULT 5,
+    komentar TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)");
+$db->exec("CREATE TABLE IF NOT EXISTS wishlist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    product_id INTEGER
+)");
+$db->exec("CREATE TABLE IF NOT EXISTS notifikasi (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    pesan TEXT,
+    dibaca INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)");
+
+// ===== SEED =====
+if (!$db->querySingle("SELECT id FROM users WHERE username='admin'")) {
+    $db->exec("INSERT INTO users (username,password,role,nama,telepon) VALUES
+        ('admin','".password_hash('admin123',PASSWORD_DEFAULT)."','admin','Administrator','08123456789'),
+        ('user1','".password_hash('user123',PASSWORD_DEFAULT)."','user','Siti Rahayu','08234567890')");
+}
+if (!$db->querySingle("SELECT id FROM products LIMIT 1")) {
+    $prods = [
+        ["Bedak Wardah Lightening Series","Bedak tabur ringan untuk kulit cerah bercahaya. Mengandung SPF 15, cocok semua jenis kulit.",45000,65000,50,"Bedak Tabur","Wardah","10g"],
+        ["Bedak Pixy UV Whitening","Bedak padat SPF 30, tahan lama seharian, cocok kulit kombinasi.",38000,55000,30,"Bedak Padat","Pixy","12g"],
+        ["Bedak Sariayu Natural Herbal","Bahan alami bengkuang dan kunyit, lembut untuk kulit sensitif.",32000,45000,40,"Bedak Tabur","Sariayu","10g"],
+        ["Bedak Make Over Powerstay","Two-way cake long lasting 24 jam, water-resistant, cocok kulit berminyak.",120000,150000,20,"Bedak Padat","Make Over","14g"],
+        ["Bedak Maybelline Fit Me Matte","Mineral formula menyerap minyak, 12 jam tahan tanpa touch-up.",95000,120000,25,"Bedak Padat","Maybelline","8.5g"],
+        ["Bedak Viva Cosmetics Classic","Formula anti-lengket, wangi lembut, ekonomis berkualitas premium.",15000,25000,100,"Bedak Tabur","Viva","20g"],
+        ["Bedak Emina Sun Protection","SPF 30 PA++, ringan untuk kulit remaja, cocok sehari-hari.",35000,50000,60,"Bedak Tabur","Emina","10g"],
+        ["Bedak Mineral Botanica Glow","Mineral powder foundation efek glowing, mengandung vitamin E dan aloe vera.",85000,110000,35,"Setting Powder","Mineral Botanica","10g"],
+    ];
+    foreach ($prods as $p) {
+        $db->exec("INSERT INTO products (nama,deskripsi,harga,harga_coret,stok,kategori,merek,berat,terjual) VALUES
+            ('".SQLite3::escapeString($p[0])."','".SQLite3::escapeString($p[1])."',{$p[2]},{$p[3]},{$p[4]},'".SQLite3::escapeString($p[5])."','".SQLite3::escapeString($p[6])."','".SQLite3::escapeString($p[7])."',".rand(1,20).")");
+    }
+    // seed orders dummy per bulan
+    for ($m=1; $m<=12; $m++) {
+        $tgl = date('Y').'-'.str_pad($m,2,'0',STR_PAD_LEFT).'-15 10:00:00';
+        $tot = rand(50000,300000);
+        $db->exec("INSERT INTO orders (user_id,kode_order,total,metode_bayar,created_at) VALUES (2,'ORD-".date('Y')."-".str_pad($m,3,'0',STR_PAD_LEFT)."',$tot,'transfer','$tgl')");
+        $oid = $db->lastInsertRowID();
+        $db->exec("INSERT INTO order_items (order_id,product_id,qty,harga,subtotal) VALUES ($oid,1,1,45000,45000)");
+    }
+    // tahun lalu
+    $py = date('Y')-1;
+    for ($m=1; $m<=12; $m++) {
+        $tgl = "$py-".str_pad($m,2,'0',STR_PAD_LEFT)."-10 09:00:00";
+        $tot = rand(40000,250000);
+        $db->exec("INSERT INTO orders (user_id,kode_order,total,metode_bayar,created_at) VALUES (2,'ORD-$py-".str_pad($m,3,'0',STR_PAD_LEFT)."',$tot,'tunai','$tgl')");
+    }
+}
+
+// ============================================================
+// HELPERS
+// ============================================================
+function rupiah($n)       { return 'Rp&nbsp;'.number_format((float)$n,0,',','.'); }
+function rupiah_p($n)     { return 'Rp '.number_format((float)$n,0,',','.'); }
+function foto_url($f)     { if(empty($f)) return ''; $p=__DIR__.'/uploads/'.$f; return file_exists($p)?'?img='.urlencode($f):''; }
+function avatar_url($f)   { if(empty($f)) return ''; $p=__DIR__.'/uploads/'.$f; return file_exists($p)?'?img='.urlencode($f):''; }
+function diskon_p($h,$hc) { if($hc<=$h) return 0; return round(($hc-$h)/$hc*100); }
+function stars($r)        { $s=''; for($i=1;$i<=5;$i++) $s.=$i<=$r?'★':'☆'; return $s; }
+function gen_kode()       { return 'BS-'.date('Ymd').'-'.strtoupper(substr(md5(uniqid()),0,5)); }
+function notif_add($db,$uid,$msg) { $db->exec("INSERT INTO notifikasi (user_id,pesan) VALUES ($uid,'".SQLite3::escapeString($msg)."')"); }
+function avg_rating($db,$pid) {
+    $a=(float)($db->querySingle("SELECT AVG(rating) FROM ulasan WHERE product_id=$pid")?:0);
+    $c=(int)($db->querySingle("SELECT COUNT(*) FROM ulasan WHERE product_id=$pid")?:0);
+    return ['avg'=>round($a,1),'count'=>$c];
+}
+
+// Upload dir
+$upload_dir = __DIR__.'/uploads/';
+if (!is_dir($upload_dir)) mkdir($upload_dir,0755,true);
+
+// ===== IMAGE SERVE =====
+if (isset($_GET['img'])) {
+    $f = basename($_GET['img']);
+    $path = __DIR__.'/uploads/'.$f;
+    if (file_exists($path)) {
+        $ext = strtolower(pathinfo($f,PATHINFO_EXTENSION));
+        $mime = ['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp','gif'=>'image/gif'];
+        header('Content-Type:'.($mime[$ext]??'image/jpeg'));
+        header('Cache-Control:public,max-age=86400');
+        readfile($path); exit;
+    }
+    http_response_code(404); exit;
+}
+
+// ============================================================
+// ACTIONS
+// ============================================================
+$action = $_POST['action'] ?? $_GET['action'] ?? '';
+$page   = $_GET['page'] ?? 'home';
+$msg    = $_GET['msg'] ?? '';
+$error  = '';
+
+// LOGIN
+if ($action==='login') {
+    $uname = trim($_POST['username']??'');
+    $pass  = $_POST['password']??'';
+    $row   = $db->querySingle("SELECT * FROM users WHERE username='".SQLite3::escapeString($uname)."'",true);
+    if ($row && password_verify($pass,$row['password'])) {
+        $_SESSION['user']=$row; $_SESSION['user_id']=$row['id']; $_SESSION['role']=$row['role'];
+        header('Location: ?page='.($row['role']==='admin'?'admin_dashboard':'home').'&msg=Selamat+datang,+'.urlencode($row['nama']?:$row['username'])); exit;
+    } else { $error='Username atau password salah!'; $page='login'; }
+}
+// REGISTER
+if ($action==='register') {
+    $uname=$_POST['username']??''; $nama=$_POST['nama']??''; $telp=$_POST['telepon']??''; $pass=$_POST['password']??''; $pass2=$_POST['password2']??'';
+    if ($pass!==$pass2){$error='Password tidak cocok!';$page='register';}
+    elseif(strlen($pass)<6){$error='Password min 6 karakter!';$page='register';}
+    elseif($db->querySingle("SELECT id FROM users WHERE username='".SQLite3::escapeString($uname)."'")){$error='Username sudah dipakai!';$page='register';}
+    else{
+        $db->exec("INSERT INTO users (username,password,role,nama,telepon) VALUES ('".SQLite3::escapeString($uname)."','".password_hash($pass,PASSWORD_DEFAULT)."','user','".SQLite3::escapeString($nama)."','".SQLite3::escapeString($telp)."')");
+        header('Location: ?page=login&msg=Registrasi+berhasil!+Silakan+login'); exit;
+    }
+}
+// LOGOUT
+if ($action==='logout'){session_destroy();header('Location: ?page=home');exit;}
+
+// ADD CART
+if ($action==='add_cart'){
+    if(!isset($_SESSION['user_id'])){header('Location: ?page=login');exit;}
+    $pid=(int)($_POST['product_id']??0); $qty=(int)($_POST['qty']??1); $uid=$_SESSION['user_id'];
+    $ex=$db->querySingle("SELECT id,qty FROM cart WHERE user_id=$uid AND product_id=$pid",true);
+    if($ex) $db->exec("UPDATE cart SET qty=".($ex['qty']+$qty)." WHERE id=".$ex['id']);
+    else $db->exec("INSERT INTO cart (user_id,product_id,qty) VALUES ($uid,$pid,$qty)");
+    $redir=$_POST['redir']??'cart';
+    header("Location: ?page=$redir&msg=Produk+ditambahkan"); exit;
+}
+// UPDATE CART
+if ($action==='update_cart'){
+    $cid=(int)($_POST['cart_id']??0); $qty=(int)($_POST['qty']??1);
+    if($qty<1) $db->exec("DELETE FROM cart WHERE id=$cid");
+    else $db->exec("UPDATE cart SET qty=$qty WHERE id=$cid");
+    header('Location: ?page=cart'); exit;
+}
+// REMOVE CART
+if ($action==='remove_cart'){
+    $db->exec("DELETE FROM cart WHERE id=".(int)($_GET['id']??0));
+    header('Location: ?page=cart'); exit;
+}
+// WISHLIST
+if ($action==='wishlist'){
+    if(!isset($_SESSION['user_id'])){header('Location: ?page=login');exit;}
+    $uid=$_SESSION['user_id']; $pid=(int)($_GET['pid']??0);
+    if($db->querySingle("SELECT id FROM wishlist WHERE user_id=$uid AND product_id=$pid"))
+        {$db->exec("DELETE FROM wishlist WHERE user_id=$uid AND product_id=$pid"); $wm='Dihapus dari wishlist';}
+    else {$db->exec("INSERT INTO wishlist (user_id,product_id) VALUES ($uid,$pid)"); $wm='Ditambahkan ke wishlist';}
+    header("Location: ?page=produk&id=$pid&msg=".urlencode($wm)); exit;
+}
+// CHECKOUT
+if ($action==='checkout'){
+    if(!isset($_SESSION['user_id'])){header('Location: ?page=login');exit;}
+    $uid=$_SESSION['user_id'];
+    $metode=SQLite3::escapeString($_POST['metode_bayar']??'tunai');
+    $catatan=SQLite3::escapeString($_POST['catatan']??'');
+    $alamat=SQLite3::escapeString($_POST['alamat_kirim']??'');
+    $rows=$db->query("SELECT c.*,p.harga,p.stok FROM cart c JOIN products p ON c.product_id=p.id WHERE c.user_id=$uid");
+    $items=[]; $total=0;
+    while($r=$rows->fetchArray(SQLITE3_ASSOC)){$items[]=$r;$total+=$r['harga']*$r['qty'];}
+    if(!empty($items)){
+        $kode=gen_kode();
+        $db->exec("INSERT INTO orders (user_id,kode_order,total,metode_bayar,catatan,alamat_kirim) VALUES ($uid,'$kode',$total,'$metode','$catatan','$alamat')");
+        $oid=$db->lastInsertRowID();
+        foreach($items as $r){
+            $sub=$r['harga']*$r['qty'];
+            $db->exec("INSERT INTO order_items (order_id,product_id,qty,harga,subtotal) VALUES ($oid,{$r['product_id']},{$r['qty']},{$r['harga']},$sub)");
+            $db->exec("UPDATE products SET stok=MAX(0,stok-{$r['qty']}), terjual=terjual+{$r['qty']} WHERE id={$r['product_id']}");
+        }
+        $db->exec("DELETE FROM cart WHERE user_id=$uid");
+        notif_add($db,$uid,"Pesanan $kode berhasil! Total: ".rupiah_p($total));
+        header("Location: ?page=struk&oid=$oid"); exit;
+    }
+    header('Location: ?page=cart&msg=Keranjang+kosong'); exit;
+}
+// ULASAN
+if ($action==='ulasan'){
+    if(!isset($_SESSION['user_id'])){header('Location: ?page=login');exit;}
+    $uid=$_SESSION['user_id']; $pid=(int)($_POST['pid']??0);
+    $rat=min(5,max(1,(int)($_POST['rating']??5)));
+    $kom=SQLite3::escapeString($_POST['komentar']??'');
+    $ex=$db->querySingle("SELECT id FROM ulasan WHERE user_id=$uid AND product_id=$pid");
+    if($ex) $db->exec("UPDATE ulasan SET rating=$rat,komentar='$kom' WHERE id=$ex");
+    else $db->exec("INSERT INTO ulasan (product_id,user_id,rating,komentar) VALUES ($pid,$uid,$rat,'$kom')");
+    header("Location: ?page=produk&id=$pid&msg=Ulasan+disimpan"); exit;
+}
+// ADD PRODUCT
+if ($action==='add_product' && ($_SESSION['role']??'')==='admin'){
+    $nama=SQLite3::escapeString(trim($_POST['nama']??''));
+    $desc=SQLite3::escapeString(trim($_POST['deskripsi']??''));
+    $harga=(float)($_POST['harga']??0); $hcoret=(float)($_POST['harga_coret']??0);
+    $stok=(int)($_POST['stok']??0);
+    $kat=SQLite3::escapeString($_POST['kategori']??'');
+    $merek=SQLite3::escapeString($_POST['merek']??'');
+    $berat=SQLite3::escapeString($_POST['berat']??'');
+    $foto='';
+    if(!empty($_FILES['foto']['name'])){
+        $ext=strtolower(pathinfo($_FILES['foto']['name'],PATHINFO_EXTENSION));
+        if(in_array($ext,['jpg','jpeg','png','webp','gif'])){
+            $foto='prod_'.uniqid().'.'.$ext;
+            move_uploaded_file($_FILES['foto']['tmp_name'],$upload_dir.$foto);
+        }
+    }
+    $db->exec("INSERT INTO products (nama,deskripsi,harga,harga_coret,stok,foto,kategori,merek,berat) VALUES ('$nama','$desc',$harga,$hcoret,$stok,'$foto','$kat','$merek','$berat')");
+    header('Location: ?page=admin_products&msg=Produk+berhasil+ditambahkan'); exit;
+}
+// EDIT PRODUCT
+if ($action==='edit_product' && ($_SESSION['role']??'')==='admin'){
+    $id=(int)($_POST['id']??0);
+    $nama=SQLite3::escapeString($_POST['nama']??''); $desc=SQLite3::escapeString($_POST['deskripsi']??'');
+    $harga=(float)($_POST['harga']??0); $hcoret=(float)($_POST['harga_coret']??0);
+    $stok=(int)($_POST['stok']??0); $aktif=(int)($_POST['aktif']??1);
+    $kat=SQLite3::escapeString($_POST['kategori']??''); $merek=SQLite3::escapeString($_POST['merek']??''); $berat=SQLite3::escapeString($_POST['berat']??'');
+    $fsql='';
+    if(!empty($_FILES['foto']['name'])){
+        $ext=strtolower(pathinfo($_FILES['foto']['name'],PATHINFO_EXTENSION));
+        if(in_array($ext,['jpg','jpeg','png','webp','gif'])){
+            $fn='prod_'.uniqid().'.'.$ext;
+            move_uploaded_file($_FILES['foto']['tmp_name'],$upload_dir.$fn);
+            $fsql=",foto='$fn'";
+        }
+    }
+    $db->exec("UPDATE products SET nama='$nama',deskripsi='$desc',harga=$harga,harga_coret=$hcoret,stok=$stok,aktif=$aktif,kategori='$kat',merek='$merek',berat='$berat'$fsql WHERE id=$id");
+    header('Location: ?page=admin_products&msg=Produk+diperbarui'); exit;
+}
+// DELETE PRODUCT
+if ($action==='delete_product' && ($_SESSION['role']??'')==='admin'){
+    $db->exec("DELETE FROM products WHERE id=".(int)($_GET['id']??0));
+    header('Location: ?page=admin_products&msg=Produk+dihapus'); exit;
+}
+// UPDATE PROFIL (dengan foto)
+if ($action==='update_profil' && isset($_SESSION['user_id'])){
+    $uid=$_SESSION['user_id'];
+    $nama=SQLite3::escapeString($_POST['nama']??'');
+    $telp=SQLite3::escapeString($_POST['telepon']??'');
+    $almt=SQLite3::escapeString($_POST['alamat']??'');
+    $tknm=SQLite3::escapeString($_POST['toko_nama']??'');
+    $tkds=SQLite3::escapeString($_POST['toko_deskripsi']??'');
+    $foto_sql='';
+    if(!empty($_FILES['foto_profil']['name'])){
+        $ext=strtolower(pathinfo($_FILES['foto_profil']['name'],PATHINFO_EXTENSION));
+        if(in_array($ext,['jpg','jpeg','png','webp','gif'])){
+            $fn='profil_'.$uid.'_'.uniqid().'.'.$ext;
+            move_uploaded_file($_FILES['foto_profil']['tmp_name'],$upload_dir.$fn);
+            $foto_sql=",foto_profil='$fn'";
+        }
+    }
+    $db->exec("UPDATE users SET nama='$nama',telepon='$telp',alamat='$almt',toko_nama='$tknm',toko_deskripsi='$tkds'$foto_sql WHERE id=$uid");
+    $_SESSION['user']=$db->querySingle("SELECT * FROM users WHERE id=$uid",true);
+    header('Location: ?page=profil&msg=Profil+berhasil+diperbarui'); exit;
+}
+// GANTI PASSWORD
+if ($action==='ganti_password' && isset($_SESSION['user_id'])){
+    $uid=$_SESSION['user_id']; $row=$db->querySingle("SELECT * FROM users WHERE id=$uid",true);
+    $lama=$_POST['password_lama']??''; $baru=$_POST['password_baru']??''; $baru2=$_POST['password_baru2']??'';
+    if(!password_verify($lama,$row['password'])){$error='Password lama salah!';$page='profil';}
+    elseif($baru!==$baru2){$error='Password baru tidak cocok!';$page='profil';}
+    elseif(strlen($baru)<6){$error='Min 6 karakter!';$page='profil';}
+    else{$db->exec("UPDATE users SET password='".password_hash($baru,PASSWORD_DEFAULT)."' WHERE id=$uid");header('Location: ?page=profil&msg=Password+diubah');exit;}
+}
+// DELETE USER
+if ($action==='delete_user' && ($_SESSION['role']??'')==='admin'){
+    $id=(int)($_GET['id']??0); if($id>1) $db->exec("DELETE FROM users WHERE id=$id");
+    header('Location: ?page=admin_users&msg=User+dihapus'); exit;
+}
+// BACA NOTIF
+if ($action==='baca_notif' && isset($_SESSION['user_id'])){
+    $db->exec("UPDATE notifikasi SET dibaca=1 WHERE user_id=".$_SESSION['user_id']);
+    header('Location: ?page=notifikasi'); exit;
+}
+
+// ============================================================
+// GLOBAL DATA
+// ============================================================
+$cart_count=0; $notif_count=0;
+if(isset($_SESSION['user_id'])){
+    $uid=$_SESSION['user_id'];
+    $cart_count=(int)$db->querySingle("SELECT SUM(qty) FROM cart WHERE user_id=$uid");
+    $notif_count=(int)$db->querySingle("SELECT COUNT(*) FROM notifikasi WHERE user_id=$uid AND dibaca=0");
+}
+$is_admin=($_SESSION['role']??'')==='admin';
+$is_login=isset($_SESSION['user_id']);
+?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, viewport-fit=cover">
-    <title>💖 YUNIMAN COSMETIC - Kasir Cantik</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: 'Poppins', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>BeautyShop 💄 – Toko Bedak Online</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --pr:#1A5FAF;--prd:#0D3B7A;--prl:#2B7DE9;
+  --or:#EE4D2D;--ord:#C73D20;
+  --bg:#F0F5FF;--white:#fff;
+  --border:#DDE8F5;--gray50:#F5F8FF;--gray100:#EAF0FB;
+  --gray300:#B8CCE8;--gray500:#5A7A9E;--gray700:#1D3557;--gray900:#0A1628;
+  --green:#16A34A;--red:#DC2626;--yellow:#F59E0B;
+  --r:12px;--rsm:8px;
+  --sh:0 2px 14px rgba(13,59,122,.10);--shl:0 8px 32px rgba(13,59,122,.18);
+}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--gray900);min-height:100vh;}
+a{text-decoration:none;color:inherit;}
+img{display:block;}
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-thumb{background:var(--gray300);border-radius:3px;}
 
-        body {
-            background: linear-gradient(145deg, #fef9f8 0%, #ffe6f0 100%);
-            padding: 16px;
-            min-height: 100vh;
-        }
+/* NAV */
+.nav{background:linear-gradient(135deg,var(--prd) 0%,var(--pr) 55%,var(--prl) 100%);height:64px;padding:0 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:200;box-shadow:0 3px 16px rgba(13,59,122,.35);}
+.brand{display:flex;align-items:center;gap:9px;flex-shrink:0;}
+.brand-icon{
+    width:45px;
+    height:45px;
+    border-radius:12px;
+    overflow:hidden;
+    background:white;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    box-shadow:0 3px 10px rgba(0,0,0,.2);
+}
 
-        .dashboard {
-            max-width: 1400px;
-            margin: 0 auto;
-            display: grid;
-            grid-template-columns: 1fr 380px;
-            gap: 20px;
-        }
+.brand-icon img{
+    width:100%;
+    height:100%;
+    object-fit:cover;
+}
+.brand-name{color:#fff;font-size:17px;font-weight:800;letter-spacing:-.5px;line-height:1;}
+.brand-sub{color:rgba(255,255,255,.65);font-size:10px;}
+.nav-search{flex:1;max-width:460px;position:relative;}
+.nav-search form{display:flex;}
+.nav-search input{width:100%;height:37px;padding:0 14px 0 38px;background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.25);border-radius:50px;color:#fff;font-size:13px;outline:none;font-family:inherit;}
+.nav-search input::placeholder{color:rgba(255,255,255,.6);}
+.nav-search input:focus{background:rgba(255,255,255,.28);border-color:rgba(255,255,255,.5);}
+.nav-si{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:rgba(255,255,255,.7);pointer-events:none;font-size:14px;}
+.nav-right{display:flex;align-items:center;gap:6px;margin-left:auto;}
+.nav-btn{position:relative;width:37px;height:37px;border-radius:50%;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .2s;}
+.nav-btn:hover{background:rgba(255,255,255,.28);}
+.nav-badge{position:absolute;top:-4px;right:-4px;background:var(--or);color:#fff;border-radius:50%;width:16px;height:16px;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid var(--prd);}
+.nav-uname{color:rgba(255,255,255,.88);font-size:12px;font-weight:500;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 
-        .left-panel {
-            background: rgba(255, 255, 255, 0.95);
-            border-radius: 32px;
-            box-shadow: 0 25px 50px -12px rgba(214, 51, 108, 0.2);
-            padding: 20px;
-            border: 1px solid rgba(255, 183, 197, 0.6);
-        }
+/* MENU ⋮ */
+.mwrap{position:relative;}
+.mbtn{width:37px;height:37px;border-radius:50%;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .2s;letter-spacing:1px;}
+.mbtn:hover{background:rgba(255,255,255,.3);}
+.mdd{display:none;position:absolute;right:0;top:calc(100% + 8px);background:var(--white);min-width:210px;border-radius:var(--r);box-shadow:var(--shl);border:1px solid var(--border);overflow:hidden;}
+.mwrap.open .mdd{display:block;animation:ddIn .15s ease;}
+@keyframes ddIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.mdd a,.mdd button{display:flex;align-items:center;gap:9px;padding:10px 15px;color:var(--gray700);font-size:13px;font-weight:500;width:100%;text-align:left;background:none;border:none;cursor:pointer;transition:background .15s;}
+.mdd a:hover,.mdd button:hover{background:var(--gray100);color:var(--pr);}
+.mdd-sep{height:1px;background:var(--border);margin:4px 0;}
+.mdd-lbl{padding:7px 15px 3px;font-size:10px;font-weight:700;color:var(--gray500);letter-spacing:.7px;text-transform:uppercase;}
 
-        .right-panel {
-            background: linear-gradient(135deg, #ffffff, #fff9fc);
-            border-radius: 32px;
-            box-shadow: 0 25px 40px -12px rgba(214, 51, 108, 0.25);
-            padding: 20px;
-            border: 1px solid #ffcdd9;
-            height: fit-content;
-            position: sticky;
-            top: 16px;
-        }
+/* TOAST */
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(70px);background:var(--gray900);color:#fff;padding:11px 22px;border-radius:50px;font-size:13px;font-weight:500;z-index:1000;transition:transform .3s;box-shadow:0 4px 20px rgba(0,0,0,.3);white-space:nowrap;pointer-events:none;}
+.toast.show{transform:translateX(-50%) translateY(0);}
 
-        .header {
-            text-align: center;
-            margin-bottom: 20px;
-        }
-        .logo-wrapper {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            margin-bottom: 8px;
-            flex-wrap: wrap;
-        }
-        .logo-icon {
-            font-size: 40px;
-            animation: gentleFloat 3s ease-in-out infinite;
-        }
-        @keyframes gentleFloat {
-            0%, 100% { transform: translateY(0px); }
-            50% { transform: translateY(-5px); }
-        }
-        .header h1 {
-            font-size: 1.6rem;
-            background: linear-gradient(135deg, #d6336c, #b56576);
-            -webkit-background-clip: text;
-            background-clip: text;
-            color: transparent;
-            font-weight: 700;
-        }
-        .header p {
-            color: #aa7a8c;
-            font-weight: 500;
-            font-size: 0.75rem;
-        }
-        .badge-beauty {
-            background: #ffdee9;
-            display: inline-block;
-            padding: 4px 12px;
-            border-radius: 60px;
-            font-size: 0.65rem;
-            color: #d6336c;
-            font-weight: 600;
-            margin-top: 6px;
-        }
+/* FORMS */
+.fg{margin-bottom:15px;}
+.fg label{display:block;font-size:11px;font-weight:700;color:var(--gray700);margin-bottom:5px;text-transform:uppercase;letter-spacing:.4px;}
+.fg input,.fg textarea,.fg select{width:100%;padding:10px 13px;border:1.5px solid var(--border);border-radius:var(--rsm);font-size:13px;font-family:inherit;background:var(--white);color:var(--gray900);transition:border .2s;}
+.fg input:focus,.fg textarea:focus,.fg select:focus{outline:none;border-color:var(--pr);box-shadow:0 0 0 3px rgba(26,95,175,.1);}
+.frow{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.btn-p{display:block;width:100%;height:45px;background:linear-gradient(135deg,var(--prl),var(--prd));color:#fff;border:none;border-radius:var(--rsm);font-size:14px;font-weight:700;cursor:pointer;transition:opacity .2s;font-family:inherit;}
+.btn-p:hover{opacity:.9;}
 
-        .form-card {
-            background: #ffffffdd;
-            border-radius: 24px;
-            padding: 16px;
-            margin-bottom: 20px;
-            border: 1px solid #ffcdd9;
-        }
-        .form-row {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-        .form-group {
-            flex: 1;
-            min-width: 120px;
-        }
-        .form-group label {
-            display: block;
-            font-size: 0.65rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            color: #b56576;
-            margin-bottom: 4px;
-        }
-        .form-group input, .form-group select {
-            width: 100%;
-            padding: 8px 12px;
-            border: 1.5px solid #f3cdd8;
-            border-radius: 24px;
-            font-size: 0.8rem;
-            background: white;
-            transition: 0.2s;
-            outline: none;
-        }
-        .form-group input:focus, .form-group select:focus {
-            border-color: #d6336c;
-            box-shadow: 0 0 0 3px rgba(214,51,108,0.15);
-        }
-        .btn-hitung {
-            background: linear-gradient(95deg, #d6336c, #b56576);
-            border: none;
-            padding: 8px 16px;
-            border-radius: 40px;
-            font-weight: bold;
-            color: white;
-            cursor: pointer;
-            font-size: 0.8rem;
-            transition: 0.2s;
-            width: 100%;
-            margin-top: 22px;
-        }
-        .btn-hitung:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(214,51,108,0.4);
-        }
+/* ALERTS */
+.alert{padding:11px 14px;border-radius:var(--rsm);margin-bottom:14px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:7px;}
+.alert-err{background:#FEE2E2;color:var(--red);border-left:4px solid var(--red);}
+.alert-ok{background:#DCFCE7;color:var(--green);border-left:4px solid var(--green);}
 
-        /* Tabel Responsif */
-        .table-wrapper {
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-        }
-        .beauty-table {
-            width: 100%;
-            border-collapse: collapse;
-            min-width: 500px;
-        }
-        .beauty-table thead th {
-            background: #ffecf0;
-            color: #a23d62;
-            padding: 10px 6px;
-            font-weight: 700;
-            font-size: 0.75rem;
-            text-align: center;
-        }
-        .beauty-table td {
-            padding: 10px 6px;
-            text-align: center;
-            border-bottom: 1px solid #ffe2ea;
-            font-weight: 500;
-            font-size: 0.8rem;
-        }
-        .aksi-hapus {
-            background: #ffb7c5;
-            padding: 4px 12px;
-            border-radius: 30px;
-            text-decoration: none;
-            color: #a1234e;
-            font-weight: bold;
-            font-size: 0.65rem;
-            transition: 0.2s;
-            display: inline-block;
-            cursor: pointer;
-        }
-        .aksi-hapus:hover {
-            background: #d6336c;
-            color: white;
-        }
+/* BADGES */
+.badge{display:inline-flex;align-items:center;gap:3px;padding:3px 9px;border-radius:50px;font-size:10px;font-weight:700;}
+.b-blue{background:rgba(26,95,175,.12);color:var(--pr);}
+.b-green{background:rgba(22,163,74,.12);color:var(--green);}
+.b-or{background:rgba(245,158,11,.15);color:#B45309;}
+.b-red{background:rgba(220,38,38,.12);color:var(--red);}
 
-        .info-kasir {
-            background: #fff0f5;
-            padding: 10px 16px;
-            border-radius: 24px;
-            margin-bottom: 16px;
-            text-align: center;
-            font-size: 0.85rem;
-        }
-        .info-kasir span {
-            font-weight: 700;
-            color: #d6336c;
-        }
-        .total-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 10px;
-            padding: 6px 0;
-            border-bottom: 1px solid #ffe2ea;
-        }
-        .total-label {
-            font-weight: 600;
-            color: #8f5e72;
-            font-size: 0.85rem;
-        }
-        .total-value {
-            font-weight: 700;
-            color: #2d2a2b;
-            font-size: 0.9rem;
-        }
-        .grand-total-label, .grand-total-value {
-            font-size: 1.1rem;
-            font-weight: 800;
-            color: #d6336c;
-        }
-        .bayar-group {
-            margin-top: 16px;
-        }
-        .bayar-input {
-            width: 100%;
-            padding: 12px 16px;
-            border-radius: 50px;
-            border: 2px solid #f3cdd8;
-            font-size: 1rem;
-            text-align: right;
-            font-weight: bold;
-            margin-bottom: 10px;
-        }
-        .btn-bayar {
-            background: #2b9c76;
-            border: none;
-            padding: 12px;
-            border-radius: 50px;
-            color: white;
-            font-weight: bold;
-            cursor: pointer;
-            width: 100%;
-            font-size: 0.9rem;
-            margin-bottom: 8px;
-        }
-        .btn-reset {
-            background: #ac8d9b;
-            border: none;
-            padding: 10px;
-            border-radius: 50px;
-            color: white;
-            font-weight: bold;
-            width: 100%;
-            cursor: pointer;
-        }
-        .discount-row {
-            background: #fff0f5;
-            border-radius: 60px;
-            padding: 8px 12px;
-            margin: 12px 0;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-        .discount-row input {
-            width: 80px;
-            padding: 8px;
-            border-radius: 30px;
-            border: 1px solid #f3cdd8;
-            text-align: center;
-            font-size: 0.9rem;
-            font-weight: bold;
-        }
-        .btn-apply {
-            background: #b56576;
-            border: none;
-            padding: 6px 16px;
-            border-radius: 30px;
-            color: white;
-            font-weight: bold;
-            cursor: pointer;
-            transition: 0.2s;
-            font-size: 0.8rem;
-        }
-        .btn-apply:hover {
-            background: #d6336c;
-            transform: scale(1.02);
-        }
-        .kembalian {
-            font-size: 1.1rem;
-            font-weight: 800;
-            color: #2b9c76;
-            text-align: center;
-            margin-top: 12px;
-            padding: 8px;
-            background: #e8f5e9;
-            border-radius: 40px;
-        }
-        .error {
-            color: #d6336c;
-            text-align: center;
-            margin-top: 8px;
-            font-weight: 600;
-            font-size: 0.8rem;
-        }
-        
-        /* Modal Struk */
-        .modal-struk {
-            display: none;
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0,0,0,0.7);
-            z-index: 1000;
-            justify-content: center;
-            align-items: center;
-            padding: 16px;
-            overflow-y: auto;
-        }
-        .modal-struk.show {
-            display: flex;
-        }
-        .modal-content {
-            max-width: 420px;
-            width: 100%;
-            background: transparent;
-            border-radius: 28px;
-            animation: modalFadeIn 0.3s ease;
-        }
-        @keyframes modalFadeIn {
-            from {
-                opacity: 0;
-                transform: scale(0.95);
-            }
-            to {
-                opacity: 1;
-                transform: scale(1);
-            }
-        }
-        .struk-card {
-            background: #fff9f0;
-            border-radius: 24px;
-            padding: 20px;
-            border: 1px solid #ffb7c5;
-            font-family: 'Courier New', monospace;
-            box-shadow: 0 20px 40px rgba(0,0,0,0.3);
-        }
-        .btn-close-struk {
-            display: block;
-            width: 100%;
-            margin-top: 16px;
-            background: #d6336c;
-            color: white;
-            border: none;
-            padding: 12px;
-            border-radius: 40px;
-            font-weight: bold;
-            cursor: pointer;
-            font-size: 0.9rem;
-        }
-        .btn-print-struk {
-            display: block;
-            width: 100%;
-            margin-top: 10px;
-            background: #2b9c76;
-            color: white;
-            border: none;
-            padding: 12px;
-            border-radius: 40px;
-            font-weight: bold;
-            cursor: pointer;
-            font-size: 0.9rem;
-        }
-        .btn-group-struk {
-            display: flex;
-            gap: 10px;
-            margin-top: 16px;
-        }
-        .btn-group-struk button {
-            flex: 1;
-        }
-        
-        /* Smooth scroll behavior */
-        html {
-            scroll-behavior: smooth;
-        }
-        
-        @media (max-width: 900px) {
-            body {
-                padding: 12px;
-            }
-            .dashboard {
-                grid-template-columns: 1fr;
-                gap: 16px;
-            }
-            .right-panel {
-                position: static;
-            }
-            .left-panel {
-                padding: 16px;
-            }
-            .logo-icon {
-                font-size: 32px;
-            }
-            .header h1 {
-                font-size: 1.3rem;
-            }
-        }
-        
-        @media print {
-            body * {
-                visibility: hidden;
-            }
-            .modal-struk, .modal-struk * {
-                visibility: visible;
-            }
-            .modal-struk {
-                position: absolute;
-                top: 0;
-                left: 0;
-                width: 100%;
-                background: white;
-                padding: 0;
-                margin: 0;
-            }
-            .modal-content {
-                max-width: 100%;
-                margin: 0;
-            }
-            .btn-close-struk, .btn-print-struk, .btn-group-struk {
-                display: none !important;
-            }
-        }
-    </style>
+/* BTN SM */
+.bsm{padding:5px 11px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;border:none;transition:opacity .2s;font-family:inherit;}
+.bsm:hover{opacity:.8;}
+.bsm-edit{background:var(--gray100);color:var(--pr);}
+.bsm-del{background:#FEE2E2;color:var(--red);}
+.bsm-ok{background:#DCFCE7;color:var(--green);}
+
+/* CARD */
+.card{background:var(--white);border-radius:var(--r);padding:18px;box-shadow:var(--sh);}
+.card-t{font-size:14px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:7px;}
+
+/* TABLES */
+.tbl{overflow-x:auto;}
+table{width:100%;border-collapse:collapse;}
+th{background:var(--gray100);color:var(--prd);font-size:11px;font-weight:700;padding:9px 13px;text-align:left;text-transform:uppercase;letter-spacing:.4px;white-space:nowrap;}
+td{padding:9px 13px;border-bottom:1px solid var(--gray100);font-size:12px;vertical-align:middle;}
+tr:last-child td{border:none;}
+tr:hover td{background:var(--gray50);}
+
+/* UPLOAD ZONE */
+.upzone{border:2px dashed var(--gray300);border-radius:var(--rsm);padding:24px;text-align:center;cursor:pointer;transition:all .2s;}
+.upzone:hover{border-color:var(--pr);background:var(--gray50);}
+.upzone-icon{font-size:34px;margin-bottom:6px;}
+.upzone-txt{font-size:12px;color:var(--gray500);}
+.up-prev{width:100%;max-height:180px;object-fit:cover;border-radius:var(--rsm);margin-top:10px;display:none;}
+
+/* STATS GRID */
+.stats-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px;margin-bottom:20px;}
+.stat-c{background:var(--white);border-radius:var(--r);padding:16px 18px;box-shadow:var(--sh);border-left:4px solid var(--pr);position:relative;overflow:hidden;}
+.stat-c::after{content:attr(data-icon);position:absolute;right:10px;top:10px;font-size:30px;opacity:.18;}
+.stat-v{font-size:24px;font-weight:900;color:var(--prd);line-height:1;margin-bottom:5px;}
+.stat-l{font-size:11px;color:var(--gray500);font-weight:500;}
+.stat-d{font-size:10px;color:var(--green);font-weight:600;margin-top:3px;}
+
+/* EMPTY */
+.empty{text-align:center;padding:56px 24px;}
+.empty-i{font-size:60px;margin-bottom:10px;}
+.empty-t{font-size:16px;font-weight:700;color:var(--gray700);margin-bottom:5px;}
+.empty-s{font-size:12px;color:var(--gray500);margin-bottom:18px;}
+.empty-btn{display:inline-block;padding:9px 22px;background:var(--pr);color:#fff;border-radius:var(--rsm);font-weight:700;font-size:13px;}
+
+/* PROMO STRIP */
+.promo{background:var(--or);padding:9px 20px;display:flex;gap:28px;overflow-x:auto;scrollbar-width:none;}
+.promo::-webkit-scrollbar{display:none;}
+.promo-item{display:flex;align-items:center;gap:7px;white-space:nowrap;color:#fff;font-size:11px;font-weight:600;}
+
+/* BANNER */
+.banner{background:linear-gradient(135deg,var(--prd) 0%,var(--pr) 50%,#1A5FAF 100%);padding:50px 20px 42px;text-align:center;color:#fff;position:relative;overflow:hidden;}
+.banner::before{content:'';position:absolute;top:-80px;right:-80px;width:300px;height:300px;background:rgba(255,255,255,.04);border-radius:50%;}
+.banner::after{content:'';position:absolute;bottom:-80px;left:-40px;width:260px;height:260px;background:rgba(255,255,255,.04);border-radius:50%;}
+.banner-in{position:relative;z-index:1;}
+.banner-tag{display:inline-block;background:var(--or);color:#fff;font-size:10px;font-weight:700;padding:4px 12px;border-radius:50px;margin-bottom:10px;letter-spacing:.5px;text-transform:uppercase;}
+.banner h1{font-size:clamp(20px,4vw,38px);font-weight:900;margin-bottom:8px;letter-spacing:-.5px;}
+.banner p{color:rgba(255,255,255,.8);font-size:14px;margin-bottom:20px;max-width:460px;margin-inline:auto;}
+.banner-btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;}
+.btn-bm{background:#fff;color:var(--prd);padding:11px 26px;border-radius:50px;font-weight:700;font-size:13px;transition:all .2s;box-shadow:0 4px 14px rgba(0,0,0,.15);}
+.btn-bm:hover{background:var(--gray100);transform:translateY(-2px);}
+.btn-bs{border:2px solid rgba(255,255,255,.7);color:#fff;padding:11px 26px;border-radius:50px;font-weight:600;font-size:13px;transition:all .2s;}
+.btn-bs:hover{background:rgba(255,255,255,.15);}
+
+/* CAT STRIP */
+.catstrip{background:#fff;border-bottom:1px solid var(--border);padding:0 16px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;}
+.catstrip::-webkit-scrollbar{display:none;}
+.catlink{padding:13px 14px;font-size:12px;font-weight:600;color:var(--gray500);white-space:nowrap;border-bottom:3px solid transparent;transition:all .2s;}
+.catlink:hover{color:var(--pr);}
+.catlink.act{color:var(--pr);border-bottom-color:var(--or);}
+
+/* SECTION */
+.sec{padding:16px 16px 28px;}
+.sec-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;}
+.sec-t{font-size:16px;font-weight:800;display:flex;align-items:center;gap:7px;}
+.sec-more{font-size:12px;font-weight:600;color:var(--pr);}
+
+/* PRODUCT CARD */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:12px;}
+.pc{background:var(--white);border-radius:var(--r);overflow:hidden;box-shadow:var(--sh);transition:transform .2s,box-shadow .2s;position:relative;}
+.pc:hover{transform:translateY(-4px);box-shadow:var(--shl);}
+.pc-img{width:100%;aspect-ratio:1/1;background:var(--gray100);display:flex;align-items:center;justify-content:center;font-size:48px;overflow:hidden;cursor:pointer;}
+.pc-img img{width:100%;height:100%;object-fit:cover;}
+.pb-sold{position:absolute;top:7px;left:7px;background:rgba(0,0,0,.54);color:#fff;font-size:9px;padding:3px 7px;border-radius:50px;font-weight:600;}
+.pb-disc{position:absolute;top:7px;right:7px;background:var(--or);color:#fff;font-size:9px;padding:3px 7px;border-radius:50px;font-weight:700;}
+.pc-info{padding:9px 10px;}
+.pc-name{font-size:12px;font-weight:600;color:var(--gray700);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:5px;}
+.pc-price{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;}
+.pc-pm{font-size:14px;font-weight:800;color:var(--or);}
+.pc-pco{font-size:10px;color:var(--gray500);text-decoration:line-through;}
+.pc-stars{font-size:10px;color:var(--yellow);margin-top:2px;}
+.pc-stok-low{font-size:9px;color:var(--or);font-weight:600;margin-top:2px;}
+.pc-actions{padding:0 10px 10px;display:flex;gap:5px;}
+.btn-cart{flex:1;height:32px;background:var(--gray100);color:var(--pr);border:1.5px solid var(--pr);border-radius:var(--rsm);font-size:11px;font-weight:700;cursor:pointer;transition:all .2s;font-family:inherit;}
+.btn-cart:hover{background:var(--pr);color:#fff;}
+.btn-buy{flex:1;height:32px;background:linear-gradient(135deg,var(--or),var(--ord));color:#fff;border:none;border-radius:var(--rsm);font-size:11px;font-weight:700;cursor:pointer;transition:opacity .2s;font-family:inherit;}
+.btn-buy:hover{opacity:.85;}
+
+/* DETAIL */
+.det-wrap{max-width:960px;margin:0 auto;padding:16px;}
+.det-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-bottom:20px;}
+.det-img{width:100%;aspect-ratio:1/1;border-radius:var(--r);background:var(--gray100);display:flex;align-items:center;justify-content:center;font-size:80px;overflow:hidden;}
+.det-img img{width:100%;height:100%;object-fit:cover;}
+.det-merek{font-size:11px;color:var(--pr);font-weight:700;text-transform:uppercase;letter-spacing:.5px;}
+.det-name{font-size:20px;font-weight:800;margin:5px 0 9px;line-height:1.3;}
+.det-rating{display:flex;align-items:center;gap:7px;margin-bottom:12px;font-size:12px;color:var(--gray500);}
+.det-stars{color:var(--yellow);font-size:14px;}
+.det-price-box{background:var(--gray50);padding:13px;border-radius:var(--rsm);margin-bottom:14px;}
+.det-price{font-size:26px;font-weight:900;color:var(--or);}
+.det-pco{font-size:13px;color:var(--gray500);text-decoration:line-through;}
+.det-disc{background:var(--or);color:#fff;font-size:10px;padding:2px 7px;border-radius:4px;font-weight:700;margin-left:6px;}
+.det-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:14px;}
+.det-m{font-size:11px;color:var(--gray500);}
+.det-m strong{display:block;font-size:12px;color:var(--gray700);}
+.det-qty{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
+.qty-ctrl{display:flex;align-items:center;border:1.5px solid var(--border);border-radius:var(--rsm);overflow:hidden;}
+.qty-ctrl button{width:34px;height:34px;background:var(--gray100);border:none;font-size:15px;cursor:pointer;}
+.qty-ctrl input{width:44px;height:34px;text-align:center;border:none;border-left:1.5px solid var(--border);border-right:1.5px solid var(--border);font-size:13px;font-weight:600;outline:none;}
+.det-btns{display:flex;gap:9px;margin-bottom:14px;}
+.btn-dc{flex:1;height:44px;background:var(--gray100);color:var(--pr);border:2px solid var(--pr);border-radius:var(--r);font-size:13px;font-weight:700;cursor:pointer;transition:all .2s;font-family:inherit;}
+.btn-dc:hover{background:var(--pr);color:#fff;}
+.btn-db{flex:1;height:44px;background:linear-gradient(135deg,var(--or),var(--ord));color:#fff;border:none;border-radius:var(--r);font-size:13px;font-weight:700;cursor:pointer;transition:opacity .2s;font-family:inherit;}
+.btn-db:hover{opacity:.88;}
+.feat-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:13px;}
+.feat-item{background:var(--gray50);border-radius:var(--rsm);padding:7px 11px;font-size:11px;color:var(--gray700);font-weight:500;}
+.ulasan-c{background:var(--gray50);border-radius:var(--rsm);padding:12px;margin-bottom:9px;}
+.ul-user{font-size:11px;color:var(--gray500);margin-bottom:3px;}
+.ul-stars{color:var(--yellow);font-size:12px;}
+.ul-txt{font-size:12px;color:var(--gray700);margin-top:4px;line-height:1.5;}
+.star-pick{display:flex;flex-direction:row-reverse;justify-content:flex-end;gap:3px;margin-bottom:10px;}
+.star-pick input{display:none;}
+.star-pick label{font-size:24px;color:var(--gray300);cursor:pointer;transition:color .15s;}
+.star-pick input:checked~label,.star-pick label:hover,.star-pick label:hover~label{color:var(--yellow);}
+
+/* CART */
+.cart-wrap{max-width:860px;margin:0 auto;padding:16px;}
+.cart-layout{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start;}
+.ci{background:var(--white);border-radius:var(--r);padding:14px;margin-bottom:9px;display:flex;align-items:center;gap:12px;box-shadow:var(--sh);}
+.ci-img{width:75px;height:75px;border-radius:var(--rsm);background:var(--gray100);flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:28px;}
+.ci-img img{width:100%;height:100%;object-fit:cover;}
+.ci-name{font-weight:600;font-size:13px;margin-bottom:3px;}
+.ci-price{color:var(--or);font-weight:700;font-size:13px;}
+.ci-sub{font-size:11px;color:var(--gray500);}
+.ci-right{display:flex;flex-direction:column;align-items:flex-end;gap:7px;flex-shrink:0;}
+.cart-qf{display:flex;align-items:center;gap:5px;}
+.cart-qf input{width:46px;padding:5px;border:1.5px solid var(--border);border-radius:5px;text-align:center;font-size:12px;}
+.sum-box{background:var(--white);border-radius:var(--r);padding:18px;box-shadow:var(--sh);}
+.sum-t{font-size:15px;font-weight:800;margin-bottom:12px;}
+.sum-row{display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-bottom:1px solid var(--border);}
+.sum-row:last-of-type{border:none;}
+.sum-total{font-size:18px;font-weight:800;color:var(--or);}
+.btn-co{width:100%;height:48px;background:linear-gradient(135deg,var(--or),var(--ord));color:#fff;border:none;border-radius:var(--r);font-size:15px;font-weight:800;cursor:pointer;margin-top:10px;font-family:inherit;}
+.btn-co:hover{opacity:.9;}
+
+/* STRUK */
+.struk-wrap{max-width:460px;margin:36px auto;padding:16px;}
+.struk-box{background:var(--white);border-radius:var(--r);padding:28px;box-shadow:var(--shl);}
+.struk-hdr{text-align:center;padding-bottom:14px;border-bottom:2px dashed var(--border);margin-bottom:14px;}
+.struk-brand{font-size:22px;font-weight:900;color:var(--prd);}
+.struk-sub{font-size:11px;color:var(--gray500);}
+.struk-info{font-size:12px;line-height:1.7;}
+.struk-item-r{display:flex;justify-content:space-between;font-size:12px;padding:2px 0;}
+.struk-divider{border:none;border-top:1px dashed var(--border);margin:10px 0;}
+.struk-row{display:flex;justify-content:space-between;font-size:12px;padding:3px 0;}
+.struk-total{display:flex;justify-content:space-between;font-size:16px;font-weight:800;color:var(--or);border-top:2px solid var(--border);padding-top:9px;margin-top:7px;}
+.struk-foot{text-align:center;margin-top:16px;font-size:11px;color:var(--gray500);padding-top:12px;border-top:1px dashed var(--border);}
+.btn-print{width:100%;height:44px;background:var(--pr);color:#fff;border:none;border-radius:var(--r);font-size:13px;font-weight:700;cursor:pointer;margin-top:14px;font-family:inherit;}
+.btn-back{display:block;text-align:center;margin-top:8px;color:var(--pr);font-size:12px;font-weight:600;}
+@media print{.nav,.promo,.catstrip,.btn-print,.btn-back,.toast,footer,.sec,.page-topbar,.back-btn{display:none!important;}.struk-box{box-shadow:none;}body{background:#fff;}}
+
+/* AUTH */
+.auth-wrap{min-height:calc(100vh - 64px);display:flex;align-items:center;justify-content:center;padding:20px;}
+.auth-card{background:var(--white);border-radius:var(--r);padding:32px 28px;width:100%;max-width:400px;box-shadow:var(--shl);}
+.auth-logo{text-align:center;margin-bottom:24px;}
+.auth-logo-i{font-size:44px;margin-bottom:7px;}
+.auth-logo h2{font-size:21px;font-weight:800;color:var(--prd);}
+.auth-logo p{font-size:12px;color:var(--gray500);margin-top:3px;}
+.auth-sw{text-align:center;margin-top:14px;font-size:12px;color:var(--gray500);}
+.auth-sw a{color:var(--pr);font-weight:700;}
+.demo-box{background:var(--gray100);border-radius:var(--rsm);padding:11px 13px;margin-top:12px;font-size:11px;color:var(--gray700);line-height:1.7;}
+.demo-box strong{color:var(--prd);}
+
+/* ADMIN LAYOUT */
+.adm-layout{display:flex;min-height:calc(100vh - 64px);}
+.adm-sb{width:220px;background:var(--white);border-right:1px solid var(--border);flex-shrink:0;position:sticky;top:64px;height:calc(100vh - 64px);overflow-y:auto;}
+.sb-lbl{padding:16px 18px 8px;font-size:10px;font-weight:700;color:var(--gray500);text-transform:uppercase;letter-spacing:.7px;}
+.sb-nav a{display:flex;align-items:center;gap:9px;padding:10px 18px;color:var(--gray700);font-size:12px;font-weight:500;transition:all .2s;border-right:3px solid transparent;}
+.sb-nav a:hover{background:var(--gray100);color:var(--pr);}
+.sb-nav a.act{background:var(--gray100);color:var(--pr);border-right-color:var(--or);font-weight:700;}
+.sb-sep{height:1px;background:var(--border);margin:6px 0;}
+.adm-main{flex:1;padding:20px;overflow-x:auto;min-width:0;}
+.adm-pt{font-size:20px;font-weight:800;margin-bottom:18px;display:flex;align-items:center;gap:9px;}
+
+/* LAPORAN CHART */
+.ch-row{display:flex;align-items:center;gap:10px;margin-bottom:7px;}
+.ch-lbl{width:34px;font-size:11px;color:var(--gray500);text-align:right;flex-shrink:0;}
+.ch-bar-w{flex:1;background:var(--gray100);border-radius:4px;height:22px;overflow:hidden;}
+.ch-bar{height:100%;border-radius:4px;transition:width .6s ease;display:flex;align-items:center;padding-left:7px;min-width:4px;}
+.ch-bv{font-size:10px;color:#fff;font-weight:600;white-space:nowrap;}
+.ch-vo{font-size:10px;color:var(--gray500);white-space:nowrap;}
+
+/* RIWAYAT */
+.ord-card{background:var(--white);border-radius:var(--r);padding:14px;margin-bottom:10px;box-shadow:var(--sh);}
+.ord-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:9px;}
+.ord-kode{font-weight:700;font-size:13px;color:var(--pr);}
+.ord-date{font-size:11px;color:var(--gray500);margin-top:2px;}
+.ord-items{border-top:1px solid var(--border);padding-top:9px;margin-top:9px;}
+.ord-ir{display:flex;justify-content:space-between;font-size:12px;padding:2px 0;color:var(--gray700);}
+.ord-total{font-size:16px;font-weight:800;color:var(--or);}
+
+/* PROFIL */
+.prof-wrap{max-width:640px;margin:0 auto;padding:16px;}
+.prof-hdr{background:linear-gradient(135deg,var(--prd),var(--prl));color:#fff;border-radius:var(--r);padding:22px;margin-bottom:18px;display:flex;align-items:center;gap:14px;box-shadow:var(--shl);}
+.prof-av{width:60px;height:60px;border-radius:50%;background:rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-size:28px;border:3px solid rgba(255,255,255,.5);}
+.prof-name{font-size:19px;font-weight:800;}
+.prof-role{font-size:11px;opacity:.8;margin-top:2px;}
+
+/* NOTIF */
+.notif-wrap{max-width:640px;margin:0 auto;padding:16px;}
+.notif-item{background:var(--white);border-radius:var(--rsm);padding:13px;margin-bottom:7px;box-shadow:var(--sh);display:flex;align-items:flex-start;gap:10px;}
+.notif-item.unread{border-left:3px solid var(--pr);}
+.notif-dot{width:7px;height:7px;border-radius:50%;background:var(--pr);margin-top:4px;flex-shrink:0;}
+.notif-txt{font-size:12px;color:var(--gray700);flex:1;}
+.notif-time{font-size:10px;color:var(--gray500);margin-top:2px;}
+
+/* WISHLIST */
+.wl-wrap{max-width:900px;margin:0 auto;padding:16px;}
+
+/* ===== BACK BUTTON ===== */
+.back-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:var(--white);border:1.5px solid var(--border);border-radius:50px;font-size:12px;font-weight:700;color:var(--gray700);cursor:pointer;transition:all .2s;margin-bottom:14px;text-decoration:none;}
+.back-btn:hover{background:var(--gray100);border-color:var(--pr);color:var(--pr);}
+.back-btn svg{width:14px;height:14px;}
+.page-topbar{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--white);border-bottom:1px solid var(--border);position:sticky;top:64px;z-index:100;}
+.page-topbar .back-btn{margin:0;}
+.page-title-bar{font-size:15px;font-weight:700;color:var(--gray900);}
+
+/* ===== FOTO PROFIL ===== */
+.avatar-wrap{position:relative;display:inline-block;cursor:pointer;}
+.avatar-img{width:90px;height:90px;border-radius:50%;object-fit:cover;border:4px solid rgba(255,255,255,.7);box-shadow:0 4px 14px rgba(0,0,0,.2);}
+.avatar-placeholder{width:90px;height:90px;border-radius:50%;background:rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-size:38px;border:4px solid rgba(255,255,255,.5);}
+.avatar-edit-btn{position:absolute;bottom:2px;right:2px;width:26px;height:26px;background:var(--or);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;border:2px solid #fff;cursor:pointer;transition:transform .2s;}
+.avatar-edit-btn:hover{transform:scale(1.1);}
+.prof-hdr-info{flex:1;}
+/* Foto profil preview besar di form */
+.avatar-form-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px;background:var(--gray50);border-radius:var(--r);margin-bottom:16px;}
+.avatar-form-img{width:110px;height:110px;border-radius:50%;object-fit:cover;border:4px solid var(--border);background:var(--gray100);display:flex;align-items:center;justify-content:center;font-size:48px;overflow:hidden;}
+.avatar-form-img img{width:100%;height:100%;object-fit:cover;}
+.avatar-upload-btn{padding:8px 18px;background:var(--pr);color:#fff;border-radius:50px;font-size:12px;font-weight:700;cursor:pointer;border:none;font-family:inherit;}
+
+/* ===== LOGIN ADMIN TERPISAH ===== */
+.login-tabs{display:flex;background:var(--gray100);border-radius:var(--r);padding:4px;margin-bottom:22px;gap:4px;}
+.login-tab{flex:1;padding:10px;text-align:center;border-radius:var(--rsm);font-size:13px;font-weight:700;cursor:pointer;transition:all .2s;border:none;background:none;font-family:inherit;color:var(--gray500);}
+.login-tab.active{background:var(--white);color:var(--pr);box-shadow:0 2px 8px rgba(0,0,0,.08);}
+.login-tab.admin-tab.active{background:var(--prd);color:#fff;}
+.auth-card-admin{border-top:4px solid var(--prd);}
+.admin-badge-login{display:inline-flex;align-items:center;gap:6px;background:var(--prd);color:#fff;padding:5px 14px;border-radius:50px;font-size:11px;font-weight:700;margin-bottom:14px;}
+
+/* ===== PRODUCT MULTI-FOTO ===== */
+.prod-photos-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;}
+.prod-photo-item{position:relative;aspect-ratio:1;border-radius:var(--rsm);overflow:hidden;background:var(--gray100);border:2px solid var(--border);cursor:pointer;}
+.prod-photo-item img{width:100%;height:100%;object-fit:cover;}
+.prod-photo-item .photo-add{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;font-size:22px;color:var(--gray500);}
+.prod-photo-item .photo-add span{font-size:10px;margin-top:3px;}
+.prod-photo-del{position:absolute;top:3px;right:3px;width:20px;height:20px;background:rgba(220,38,38,.85);color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer;border:none;}
+.photo-main-badge{position:absolute;bottom:3px;left:3px;background:var(--pr);color:#fff;font-size:9px;padding:2px 6px;border-radius:4px;font-weight:700;}
+
+/* ===== TOKO PROFIL (Admin) ===== */
+.toko-card{background:linear-gradient(135deg,var(--prd),var(--pr));color:#fff;border-radius:var(--r);padding:20px;margin-bottom:16px;display:flex;gap:16px;align-items:flex-start;}
+.toko-logo{width:80px;height:80px;border-radius:var(--r);background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:36px;border:3px solid rgba(255,255,255,.4);overflow:hidden;flex-shrink:0;}
+.toko-logo img{width:100%;height:100%;object-fit:cover;}
+.toko-name{font-size:20px;font-weight:800;margin-bottom:3px;}
+.toko-desc{font-size:12px;opacity:.8;line-height:1.5;}
+.toko-stat{display:flex;gap:16px;margin-top:10px;}
+.toko-stat-item{font-size:11px;opacity:.8;text-align:center;}
+.toko-stat-item strong{display:block;font-size:18px;font-weight:800;opacity:1;}
+
+/* RESPONSIVE */
+@media(max-width:768px){
+  .nav-search{display:none;}.nav-uname{display:none;}
+  .pgrid{grid-template-columns:repeat(2,1fr);gap:9px;}
+  .det-grid{grid-template-columns:1fr;}
+  .adm-layout{flex-direction:column;}.adm-sb{width:100%;height:auto;position:static;border-right:none;border-bottom:1px solid var(--border);}
+  .sb-nav{display:flex;overflow-x:auto;}.sb-nav a{flex-shrink:0;padding:9px 13px;border-right:none!important;border-bottom:3px solid transparent;}.sb-nav a.act{border-bottom-color:var(--or);}
+  .frow{grid-template-columns:1fr;}.stats-g{grid-template-columns:repeat(2,1fr);}
+  .cart-layout{grid-template-columns:1fr;}
+  .det-btns{flex-direction:column;}.feat-grid{grid-template-columns:1fr;}
+  .prod-photos-grid{grid-template-columns:repeat(2,1fr);}
+  .toko-card{flex-direction:column;align-items:center;text-align:center;}
+}
+@media(max-width:400px){.pgrid{grid-template-columns:repeat(2,1fr);gap:7px;}}
+</style>
 </head>
 <body>
 
-<div class="dashboard">
-    <!-- LEFT PANEL -->
-    <div class="left-panel">
-        <div class="header">
-            <div class="logo-wrapper">
-                <div class="logo-icon">💄🌸</div>
-                <div>
-                    <h1>YUNIMAN COSMETIC</h1>
-                    <p>✨ Glow Up Your Beauty ✨</p>
-                </div>
-                <div class="logo-icon">✨💖</div>
-            </div>
-            <div class="badge-beauty">🌸 Official Beauty Store | Since 2024 🌸</div>
-        </div>
+<!-- NAVBAR -->
+<nav class="nav">
+  <a href="?page=home" class="brand">
 
-        <!-- FORM TAMBAH PRODUK -->
-        <div class="form-card">
-            <div class="form-row">
-                <div class="form-group">
-                    <label>👩‍🎨 Kasir</label>
-                    <input type="text" id="nama_kasir" placeholder="Nama Kasir">
-                </div>
-                <div class="form-group">
-                    <label>💄 Produk</label>
-                    <select id="produk_select" onchange="updateHarga()">
-                        <option value="- Pilih Produk -">- Pilih Produk -</option>
-                        <option value="❤️ Lipstick Matte" data-harga="125000">❤️ Lipstick Matte - Rp 125.000</option>
-                        <option value="💄 Lip Cream Velvet" data-harga="89000">💄 Lip Cream Velvet - Rp 89.000</option>
-                        <option value="✨ Foundation Liquid" data-harga="185000">✨ Foundation Liquid - Rp 185.000</option>
-                        <option value="🎨 Cushion Foundation" data-harga="155000">🎨 Cushion Foundation - Rp 155.000</option>
-                        <option value="👁️ Maskara Waterproof" data-harga="75000">👁️ Maskara Waterproof - Rp 75.000</option>
-                        <option value="✏️ Eyeliner Pen" data-harga="65000">✏️ Eyeliner Pen - Rp 65.000</option>
-                        <option value="🌸 Blush On Powder" data-harga="95000">🌸 Blush On Powder - Rp 95.000</option>
-                        <option value="🌈 Eyeshadow Palette" data-harga="210000">🌈 Eyeshadow Palette - Rp 210.000</option>
-                        <option value="💧 Facial Wash" data-harga="55000">💧 Facial Wash - Rp 55.000</option>
-                        <option value="🧴 Sunscreen SPF 50" data-harga="125000">🧴 Sunscreen SPF 50 - Rp 125.000</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>💰 Harga</label>
-                    <input type="number" id="harga_item" step="500" value="0">
-                </div>
-                <div class="form-group">
-                    <label>🔢 Jumlah</label>
-                    <input type="number" id="jumlah_item" min="1" value="1">
-                </div>
-                <div class="form-group">
-                    <button onclick="tambahItem()" class="btn-hitung">➕ Tambah ke Keranjang</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- TABEL KERANJANG RESPONSIF -->
-        <div class="table-wrapper">
-            <table class="beauty-table">
-                <thead>
-                    <tr><th>Produk</th><th>Harga</th><th>Qty</th><th>Total</th><th>Aksi</th></tr>
-                </thead>
-                <tbody id="keranjang_tbody">
-                    <tr><td colspan="5" style="text-align:center; padding:40px;">✨ Keranjang belanja masih kosong ✨</td></tr>
-                </tbody>
-            </table>
-        </div>
+    <div class="brand-icon">
+      <img src="assets/Logo.png" alt="Logo">
     </div>
 
-    <!-- RIGHT PANEL - TOTAL & BAYAR -->
-    <div class="right-panel">
-        <div class="info-kasir">
-            🎀 Kasir: <span id="kasir_display">Belum diisi</span>
-        </div>
-
-        <div class="total-row">
-            <span class="total-label">🛍️ Subtotal</span>
-            <span class="total-value" id="subtotal_display">Rp 0</span>
-        </div>
-
-        <!-- FORM DISKON -->
-        <div class="discount-row">
-            <span style="font-weight:600;">🏷️ Diskon</span>
-            <input type="number" id="diskon_input" min="0" max="100" value="0" step="1">
-            <span>%</span>
-            <button onclick="terapkanDiskon()" class="btn-apply">✨ Terapkan</button>
-        </div>
-
-        <div class="total-row">
-            <span class="total-label">💸 Diskon (<span id="diskon_persen_display">0</span>%)</span>
-            <span class="total-value" id="diskon_nilai_display">-Rp 0</span>
-        </div>
-
-        <div class="total-row">
-            <span class="total-label">📋 PPN 11%</span>
-            <span class="total-value" id="ppn_display">Rp 0</span>
-        </div>
-
-        <div class="total-row" style="border-bottom: 2px solid #d6336c; margin-top: 8px; padding-bottom: 12px;">
-            <span class="total-label grand-total-label">💎 GRAND TOTAL</span>
-            <span class="total-value grand-total-value" id="grand_total_display">Rp 0</span>
-        </div>
-
-        <div class="bayar-group">
-            <label style="font-weight:700; margin-bottom:8px; display:block;">💵 Nominal Bayar</label>
-            <input type="text" id="bayar_display" class="bayar-input" placeholder="Rp 0" autocomplete="off" oninput="handleBayarInput(this)">
-            <button onclick="prosesBayar()" class="btn-bayar">✅ Bayar & Cetak Struk</button>
-            <button onclick="resetTransaksi()" class="btn-reset">🗑 Reset Transaksi</button>
-        </div>
-        <div id="message_area"></div>
-
-        <div style="text-align: center; margin-top: 16px; font-size: 9px; color:#c08397;">
-            ✨ Happy Shopping at YUNIMAN COSMETIC ✨
-        </div>
+    <div>
+      <div class="brand-name">BeautyShop</div>
+      <div class="brand-sub">Toko Bedak Online</div>
     </div>
+
+  </a>
+
+  <div class="nav-search">
+    <span class="nav-si">🔍</span>
+    <form method="GET"><input type="hidden" name="page" value="home"><input type="text" name="q" placeholder="Cari bedak, merek..." value="<?= htmlspecialchars($_GET['q']??'') ?>"></form>
+  </div>
+  <div class="nav-right">
+    <?php if($is_login):
+      $nav_av = avatar_url($_SESSION['user']['foto_profil']??'');
+    ?>
+    <a href="?page=wishlist" class="nav-btn" title="Wishlist">❤️</a>
+    <a href="?page=notifikasi" class="nav-btn" title="Notifikasi">
+      🔔<?php if($notif_count>0): ?><span class="nav-badge"><?= $notif_count ?></span><?php endif; ?>
+    </a>
+    <a href="?page=cart" class="nav-btn" title="Keranjang">
+      🛒<?php if($cart_count>0): ?><span class="nav-badge"><?= $cart_count ?></span><?php endif; ?>
+    </a>
+    <!-- Avatar mini di navbar -->
+    <a href="?page=profil" class="nav-btn" title="Profil" style="padding:0;overflow:hidden;border:2px solid rgba(255,255,255,.5);">
+      <?php if($nav_av): ?>
+        <img src="<?= $nav_av ?>" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" alt="avatar">
+      <?php else: ?>
+        <span style="font-size:16px;"><?= $is_admin?'🏪':'👤' ?></span>
+      <?php endif; ?>
+    </a>
+    <span class="nav-uname"><?= htmlspecialchars($_SESSION['user']['nama']?:$_SESSION['user']['username']) ?></span>
+    <?php endif; ?>
+    <!-- TITIK TIGA ⋮ -->
+    <div class="mwrap" id="mwrap">
+      <button class="mbtn" onclick="toggleMenu()">⋮</button>
+      <div class="mdd">
+        <?php if(!$is_login): ?>
+          <div class="mdd-lbl">Akun</div>
+          <a href="?page=login">🔑 Login</a>
+          <a href="?page=register">📝 Daftar Akun</a>
+        <?php else: ?>
+          <!-- USER INFO di dropdown -->
+          <div style="padding:12px 15px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+            <div style="width:38px;height:38px;border-radius:50%;overflow:hidden;background:var(--gray100);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;border:2px solid var(--border);">
+              <?php if($nav_av): ?><img src="<?= $nav_av ?>" style="width:100%;height:100%;object-fit:cover;" alt=""><?php else: ?><?= $is_admin?'🏪':'👤' ?><?php endif; ?>
+            </div>
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:12px;color:var(--gray900);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($_SESSION['user']['nama']?:$_SESSION['user']['username']) ?></div>
+              <div style="font-size:10px;color:var(--gray500);"><?= $is_admin?'⭐ Admin':'🛍️ Pembeli' ?> · @<?= htmlspecialchars($_SESSION['user']['username']) ?></div>
+            </div>
+          </div>
+          <div class="mdd-lbl">Menu</div>
+          <a href="?page=home">🏠 Beranda</a>
+          <a href="?page=cart">🛒 Keranjang <?php if($cart_count>0) echo "($cart_count)"; ?></a>
+          <a href="?page=wishlist">❤️ Wishlist</a>
+          <a href="?page=riwayat">📋 Riwayat Order</a>
+          <a href="?page=profil"><?= $is_admin?'🏪':'👤' ?> Profil <?= $is_admin?'Toko':'Saya' ?></a>
+          <a href="?page=notifikasi">🔔 Notifikasi<?php if($notif_count>0) echo " ($notif_count)"; ?></a>
+          <?php if($is_admin): ?>
+          <div class="mdd-sep"></div>
+          <div class="mdd-lbl">Admin</div>
+          <a href="?page=admin_dashboard">📊 Dashboard Admin</a>
+          <a href="?page=admin_products">📦 Kelola Produk</a>
+          <a href="?page=add_product">➕ Tambah Produk</a>
+          <a href="?page=admin_orders">📈 Laporan Penjualan</a>
+          <a href="?page=admin_users">👥 Kelola User</a>
+          <?php endif; ?>
+          <div class="mdd-sep"></div>
+          <form method="POST"><input type="hidden" name="action" value="logout"><button>🚪 Keluar</button></form>
+        <?php endif; ?>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<?php
+// TOAST
+$tm = $_GET['msg']??'';
+if($tm && !in_array($page,['admin_products','admin_orders','admin_users','admin_dashboard'])):
+?>
+<div class="toast" id="toast"><?= htmlspecialchars(urldecode($tm)) ?></div>
+<script>setTimeout(()=>{const t=document.getElementById('toast');if(t)t.classList.add('show');},100);setTimeout(()=>{const t=document.getElementById('toast');if(t)t.classList.remove('show');},3500);</script>
+<?php endif; ?>
+
+<?php
+/* ============================================================
+   HOME
+============================================================ */
+if($page==='home'){
+  $kat=$_GET['kat']??'';
+  $q=SQLite3::escapeString(trim($_GET['q']??''));
+  $where="WHERE aktif=1";
+  if($kat) $where.=" AND kategori='".SQLite3::escapeString($kat)."'";
+  if($q) $where.=" AND (nama LIKE '%$q%' OR merek LIKE '%$q%' OR deskripsi LIKE '%$q%')";
+  $prods=$db->query("SELECT * FROM products $where ORDER BY terjual DESC,id DESC");
+  $cq=$db->query("SELECT DISTINCT kategori FROM products WHERE aktif=1 AND kategori!='' ORDER BY kategori");
+  $cats=[]; while($c=$cq->fetchArray(SQLITE3_ASSOC)) $cats[]=$c['kategori'];
+?>
+<div class="promo">
+  <div class="promo-item"><span>🚚</span> Gratis Ongkir Min Rp50rb</div>
+  <div class="promo-item"><span>🎁</span> Diskon s/d 50%</div>
+  <div class="promo-item"><span>✅</span> Produk 100% Original</div>
+  <div class="promo-item"><span>🔄</span> Retur 7 Hari</div>
+  <div class="promo-item"><span>⭐</span> Terpercaya Sejak 2020</div>
+</div>
+<div class="banner">
+  <div class="banner-in">
+    <div class="banner-tag">✨ Beauty Sale Up to 50% OFF</div>
+    <h1>Cantik Alami dengan Bedak Terbaik</h1>
+    <p>Pilihan bedak premium &amp; ekonomis, cocok untuk semua jenis kulit. Dikirim cepat ke seluruh Indonesia!</p>
+    <div class="banner-btns">
+      <a href="#produk" class="btn-bm">🛍️ Belanja Sekarang</a>
+      <?php if(!$is_login): ?><a href="?page=register" class="btn-bs">📝 Daftar Gratis</a><?php else: ?><a href="?page=wishlist" class="btn-bs">❤️ Wishlist</a><?php endif; ?>
+    </div>
+  </div>
+</div>
+<div class="catstrip">
+  <a href="?page=home" class="catlink <?= !$kat?'act':'' ?>">🏷️ Semua</a>
+  <?php foreach($cats as $c): ?><a href="?page=home&kat=<?= urlencode($c) ?>" class="catlink <?= $kat===$c?'act':'' ?>"><?= htmlspecialchars($c) ?></a><?php endforeach; ?>
+</div>
+<div class="sec" id="produk">
+  <div class="sec-hdr">
+    <div class="sec-t">🔥 <?= $q?'Hasil: "'.htmlspecialchars(urldecode($q)).'"':($kat?:' Produk Terlaris') ?></div>
+    <?php if($kat||$q): ?><a href="?page=home" class="sec-more">Lihat Semua →</a><?php endif; ?>
+  </div>
+  <div class="pgrid">
+  <?php $hp=false; while($p=$prods->fetchArray(SQLITE3_ASSOC)): $hp=true;
+    $img=foto_url($p['foto']); $dis=diskon_p($p['harga'],$p['harga_coret']); $br=avg_rating($db,$p['id']);
+  ?>
+    <div class="pc">
+      <?php if($p['terjual']>0): ?><div class="pb-sold"><?= $p['terjual'] ?> terjual</div><?php endif; ?>
+      <?php if($dis>0): ?><div class="pb-disc">-<?= $dis ?>%</div><?php endif; ?>
+      <a href="?page=produk&id=<?= $p['id'] ?>">
+        <div class="pc-img"><?php if($img): ?><img src="<?= $img ?>" alt="<?= htmlspecialchars($p['nama']) ?>" loading="lazy"><?php else: ?>💄<?php endif; ?></div>
+      </a>
+      <div class="pc-info">
+        <a href="?page=produk&id=<?= $p['id'] ?>"><div class="pc-name"><?= htmlspecialchars($p['nama']) ?></div></a>
+        <div class="pc-price">
+          <span class="pc-pm"><?= rupiah($p['harga']) ?></span>
+          <?php if($dis>0): ?><span class="pc-pco"><?= rupiah($p['harga_coret']) ?></span><?php endif; ?>
+        </div>
+        <?php if($br['count']>0): ?><div class="pc-stars">★ <?= $br['avg'] ?> <span style="color:var(--gray500)">(<?= $br['count'] ?>)</span></div><?php endif; ?>
+        <?php if($p['stok']>0&&$p['stok']<5): ?><div class="pc-stok-low">⚠️ Stok terbatas!</div><?php endif; ?>
+        <?php if($p['stok']==0): ?><div class="pc-stok-low">❌ Stok habis</div><?php endif; ?>
+      </div>
+      <div class="pc-actions">
+        <?php if($p['stok']>0): ?>
+        <form method="POST" style="flex:1;display:flex;"><input type="hidden" name="action" value="add_cart"><input type="hidden" name="product_id" value="<?= $p['id'] ?>"><input type="hidden" name="qty" value="1"><input type="hidden" name="redir" value="home">
+          <button type="submit" class="btn-cart" <?= !$is_login?'onclick="window.location=\'?page=login\';return false;"':'' ?>>+ Keranjang</button></form>
+        <a href="?page=produk&id=<?= $p['id'] ?>" class="btn-buy" style="display:flex;align-items:center;justify-content:center;">Beli</a>
+        <?php else: ?><button class="btn-cart" style="flex:1;opacity:.5;" disabled>Habis</button><?php endif; ?>
+      </div>
+    </div>
+  <?php endwhile; ?>
+  <?php if(!$hp): ?><div class="empty" style="grid-column:1/-1"><div class="empty-i">🔍</div><div class="empty-t">Produk tidak ditemukan</div><div class="empty-s">Coba kata kunci lain</div><a href="?page=home" class="empty-btn">Lihat Semua</a></div><?php endif; ?>
+  </div>
+</div>
+<!-- FOOTER -->
+<div style="background:var(--prd);color:#fff;padding:28px 20px;margin-top:16px;">
+  <div style="max-width:960px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:18px;">
+    <div><div style="font-size:16px;font-weight:800;margin-bottom:7px;">💄 BeautyShop</div><div style="font-size:12px;opacity:.75;line-height:1.7;">Toko bedak online terpercaya dengan produk original untuk kecantikanmu.</div></div>
+    <div><div style="font-weight:700;font-size:13px;margin-bottom:8px;">📞 Kontak</div><div style="font-size:12px;opacity:.75;line-height:1.8;">📱 0812-3456-789<br>📧 info@beautyshop.id<br>🕐 Sen–Sab 08–20 WIB</div></div>
+    <div><div style="font-weight:700;font-size:13px;margin-bottom:8px;">🏷️ Kategori</div><?php foreach($cats as $c): ?><div style="font-size:12px;opacity:.75;margin-bottom:3px;"><a href="?page=home&kat=<?= urlencode($c) ?>" style="color:rgba(255,255,255,.8);"><?= htmlspecialchars($c) ?></a></div><?php endforeach; ?></div>
+    <div><div style="font-weight:700;font-size:13px;margin-bottom:8px;">✅ Keunggulan</div><div style="font-size:12px;opacity:.75;line-height:1.8;">🚚 Gratis ongkir<br>🔄 Retur mudah<br>💳 Bayar aman<br>📦 Kemas rapi</div></div>
+  </div>
+  <div style="border-top:1px solid rgba(255,255,255,.15);margin-top:20px;padding-top:14px;text-align:center;font-size:11px;opacity:.45;">© <?= date('Y') ?> BeautyShop — Semua hak dilindungi</div>
 </div>
 
-<!-- MODAL STRUK (TETAP BERTAHAN SAMPAI DITUTUP) -->
-<div id="modalStruk" class="modal-struk">
-    <div class="modal-content" id="strukContent">
-        <!-- Isi struk akan diisi JavaScript -->
-    </div>
+<?php
+/* ============================================================
+   DETAIL PRODUK
+============================================================ */
+}elseif($page==='produk'){
+  $pid=(int)($_GET['id']??0);
+  $p=$db->querySingle("SELECT * FROM products WHERE id=$pid AND aktif=1",true);
+  if(!$p): ?>
+<div class="page-topbar"><a href="?page=home" class="back-btn">← Kembali</a></div>
+<div class="empty"><div class="empty-i">🔍</div><div class="empty-t">Produk tidak ditemukan</div><a href="?page=home" class="empty-btn">Kembali</a></div>
+  <?php else:
+    $img=foto_url($p['foto']); $dis=diskon_p($p['harga'],$p['harga_coret']); $br=avg_rating($db,$pid);
+    $in_wl=$is_login?$db->querySingle("SELECT id FROM wishlist WHERE user_id={$_SESSION['user_id']} AND product_id=$pid"):false;
+    $uls=$db->query("SELECT u.*,us.nama,us.username FROM ulasan u JOIN users us ON u.user_id=us.id WHERE u.product_id=$pid ORDER BY u.created_at DESC");
+    $my_ul=$is_login?$db->querySingle("SELECT * FROM ulasan WHERE user_id={$_SESSION['user_id']} AND product_id=$pid",true):false;
+  ?>
+<div class="page-topbar">
+  <a href="javascript:history.back()" class="back-btn">← Kembali</a>
+  <span style="font-size:11px;color:var(--gray500);">
+    <a href="?page=home" style="color:var(--pr);">Beranda</a> › <a href="?page=home&kat=<?= urlencode($p['kategori']) ?>" style="color:var(--pr);"><?= htmlspecialchars($p['kategori']) ?></a> › <?= htmlspecialchars(substr($p['nama'],0,28)) ?>
+  </span>
 </div>
-
+<?php if($msg): ?><div style="max-width:960px;margin:0 auto;padding:0 16px;"><div class="alert alert-ok">✅ <?= htmlspecialchars(urldecode($msg)) ?></div></div><?php endif; ?>
+<div class="det-wrap">
+  <div class="det-grid">
+    <div>
+      <div class="det-img"><?php if($img): ?><img src="<?= $img ?>" alt="<?= htmlspecialchars($p['nama']) ?>"><?php else: ?>💄<?php endif; ?></div>
+      <?php if($dis>0): ?><div style="margin-top:9px;background:var(--or);color:#fff;padding:9px 13px;border-radius:var(--rsm);font-size:12px;font-weight:700;text-align:center;">🎉 Hemat <?= $dis ?>% – Harga Spesial Hari Ini!</div><?php endif; ?>
+    </div>
+    <div>
+      <div class="det-merek"><?= htmlspecialchars($p['merek']) ?></div>
+      <h1 class="det-name"><?= htmlspecialchars($p['nama']) ?></h1>
+      <div class="det-rating">
+        <?php if($br['count']>0): ?><span class="det-stars"><?= stars(round($br['avg'])) ?></span><span style="font-weight:700;"><?= $br['avg'] ?></span><span>(<?= $br['count'] ?> ulasan)</span><span>|</span><span><?= $p['terjual'] ?> terjual</span>
+        <?php else: ?><span>Belum ada ulasan</span><?php endif; ?>
+      </div>
+      <div class="det-price-box">
+        <div style="display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;">
+          <div class="det-price"><?= rupiah($p['harga']) ?></div>
+          <?php if($dis>0): ?><div class="det-pco"><?= rupiah($p['harga_coret']) ?></div><span class="det-disc">-<?= $dis ?>%</span><?php endif; ?>
+        </div>
+        <?php if($dis>0): ?><div style="font-size:11px;color:var(--green);margin-top:3px;">💰 Hemat <?= rupiah($p['harga_coret']-$p['harga']) ?></div><?php endif; ?>
+      </div>
+      <div class="det-meta">
+        <div class="det-m"><strong><?= htmlspecialchars($p['kategori']) ?></strong>Kategori</div>
+        <div class="det-m"><strong><?= htmlspecialchars($p['merek']) ?></strong>Merek</div>
+        <div class="det-m"><strong><?= $p['stok']>0?$p['stok'].' pcs':'❌ Habis' ?></strong>Stok</div>
+        <div class="det-m"><strong><?= htmlspecialchars($p['berat'])?:'-' ?></strong>Berat/Volume</div>
+      </div>
+      <?php if($p['stok']>0): ?>
+      <div class="det-qty">
+        <span style="font-size:12px;font-weight:600;">Jumlah:</span>
+        <div class="qty-ctrl">
+          <button onclick="chQ(-1)" type="button">−</button>
+          <input type="number" id="dq" value="1" min="1" max="<?= $p['stok'] ?>" oninput="syncQ()">
+          <button onclick="chQ(1)" type="button">+</button>
+        </div>
+      </div>
+      <div class="det-btns">
+        <form method="POST" id="dcf"><input type="hidden" name="action" value="add_cart"><input type="hidden" name="product_id" value="<?= $pid ?>"><input type="hidden" name="qty" id="dqc" value="1"><input type="hidden" name="redir" value="cart">
+          <button type="submit" class="btn-dc" <?= !$is_login?'onclick="window.location=\'?page=login\';return false;" type="button"':'' ?>>🛒 Masukkan Keranjang</button></form>
+        <form method="POST" id="dbf"><input type="hidden" name="action" value="add_cart"><input type="hidden" name="product_id" value="<?= $pid ?>"><input type="hidden" name="qty" id="dqb" value="1"><input type="hidden" name="redir" value="cart">
+          <button type="submit" class="btn-db" <?= !$is_login?'onclick="window.location=\'?page=login\';return false;" type="button"':'' ?>>⚡ Beli Sekarang</button></form>
+      </div>
+      <?php else: ?><button class="btn-dc" disabled style="opacity:.5;cursor:not-allowed;">❌ Stok Habis</button><?php endif; ?>
+      <?php if($is_login): ?>
+      <a href="?action=wishlist&pid=<?= $pid ?>" style="font-size:12px;color:<?= $in_wl?'var(--red)':'var(--gray500)' ?>;font-weight:600;display:inline-block;margin-top:10px;">
+        <?= $in_wl?'❤️ Hapus dari Wishlist':'🤍 Tambah ke Wishlist' ?>
+      </a>
+      <?php endif; ?>
+      <div class="feat-grid">
+        <?php foreach(['🚚 Gratis Ongkir','✅ Produk Ori','🔄 Retur 7 Hari','💳 Bayar Aman'] as $f): ?><div class="feat-item"><?= $f ?></div><?php endforeach; ?>
+      </div>
+    </div>
+  </div>
+  <!-- DESKRIPSI -->
+  <div class="card" style="margin-bottom:14px;">
+    <div class="card-t">📋 Deskripsi Produk</div>
+    <div style="font-size:13px;color:var(--gray700);line-height:1.8;"><?= nl2br(htmlspecialchars($p['deskripsi'])) ?></div>
+  </div>
+  <!-- ULASAN -->
+  <div class="card" style="margin-bottom:14px;">
+    <div class="card-t">⭐ Ulasan Pembeli</div>
+    <?php if($br['count']>0): ?>
+    <div style="display:flex;align-items:center;gap:14px;padding:10px;background:var(--gray50);border-radius:var(--rsm);margin-bottom:14px;">
+      <div style="text-align:center;"><div style="font-size:32px;font-weight:900;color:var(--yellow);"><?= $br['avg'] ?></div><div style="color:var(--yellow);font-size:16px;"><?= stars(round($br['avg'])) ?></div><div style="font-size:10px;color:var(--gray500);"><?= $br['count'] ?> ulasan</div></div>
+    </div>
+    <?php endif; ?>
+    <?php $hu=false; while($ul=$uls->fetchArray(SQLITE3_ASSOC)): $hu=true; ?>
+    <div class="ulasan-c"><div class="ul-user">👤 <?= htmlspecialchars($ul['nama']?:$ul['username']) ?> · <?= date('d M Y',strtotime($ul['created_at'])) ?></div><div class="ul-stars"><?= stars($ul['rating']) ?> <span style="font-size:10px;color:var(--gray500);">(<?= $ul['rating'] ?>/5)</span></div><div class="ul-txt"><?= htmlspecialchars($ul['komentar']) ?></div></div>
+    <?php endwhile; if(!$hu): ?><div style="text-align:center;padding:16px;font-size:12px;color:var(--gray500);">Belum ada ulasan. Jadilah yang pertama!</div><?php endif; ?>
+  </div>
+  <?php if($is_login): ?>
+  <div class="card">
+    <div class="card-t">✍️ <?= $my_ul?'Edit':'Tulis' ?> Ulasan</div>
+    <form method="POST">
+      <input type="hidden" name="action" value="ulasan"><input type="hidden" name="pid" value="<?= $pid ?>">
+      <div class="fg"><label>Rating</label>
+        <div class="star-pick">
+          <?php for($s=5;$s>=1;$s--): ?><input type="radio" name="rating" id="s<?= $s ?>" value="<?= $s ?>" <?= ($my_ul&&$my_ul['rating']==$s)?'checked':'' ?> <?= (!$my_ul&&$s==5)?'checked':'' ?>><label for="s<?= $s ?>">★</label><?php endfor; ?>
+        </div>
+      </div>
+      <div class="fg"><label>Komentar</label><textarea name="komentar" rows="3" placeholder="Bagaimana pengalaman Anda?"><?= htmlspecialchars($my_ul['komentar']??'') ?></textarea></div>
+      <button type="submit" class="btn-p">⭐ Kirim Ulasan</button>
+    </form>
+  </div>
+  <?php endif; ?>
+</div>
 <script>
-    // Data storage
-    let items = [];
-    let diskonPersen = 0;
-    let namaKasir = '';
-    let currentStrukData = null;
-    let scrollPosition = 0;
+let dqMax=<?= $p['stok']??99 ?>;
+function chQ(d){const i=document.getElementById('dq');i.value=Math.max(1,Math.min(dqMax,parseInt(i.value||1)+d));syncQ();}
+function syncQ(){const v=document.getElementById('dq').value;const c=document.getElementById('dqc');const b=document.getElementById('dqb');if(c)c.value=v;if(b)b.value=v;}
+document.getElementById('dq')?.addEventListener('input',syncQ);
+</script>
+<?php endif; ?>
 
-    // DOM Elements
-    const keranjangTbody = document.getElementById('keranjang_tbody');
-    const subtotalDisplay = document.getElementById('subtotal_display');
-    const diskonPersenDisplay = document.getElementById('diskon_persen_display');
-    const diskonNilaiDisplay = document.getElementById('diskon_nilai_display');
-    const ppnDisplay = document.getElementById('ppn_display');
-    const grandTotalDisplay = document.getElementById('grand_total_display');
-    const kasirDisplay = document.getElementById('kasir_display');
-    const messageArea = document.getElementById('message_area');
-    const namaKasirInput = document.getElementById('nama_kasir');
-    const diskonInput = document.getElementById('diskon_input');
-    const bayarDisplay = document.getElementById('bayar_display');
-    const modalStruk = document.getElementById('modalStruk');
+<?php
+/* ============================================================
+   LOGIN
+============================================================ */
+}elseif($page==='login'){
+$loginTab = $_GET['tab'] ?? 'user';
+?>
+<?php /* BACK BUTTON */ ?>
+<div class="page-topbar">
+  <a href="?page=home" class="back-btn">← Kembali ke Beranda</a>
+</div>
+<div class="auth-wrap" style="min-height:calc(100vh - 112px);">
+  <div class="auth-card <?= $loginTab==='admin'?'auth-card-admin':'' ?>">
+    <div class="auth-logo">
+      <div class="auth-logo-i"><?= $loginTab==='admin'?'🏪':'💄' ?></div>
+      <h2><?= $loginTab==='admin'?'Login Penjual / Admin':'Masuk ke BeautyShop' ?></h2>
+      <p><?= $loginTab==='admin'?'Panel khusus penjual & administrator':'Login untuk mulai berbelanja cantik' ?></p>
+    </div>
+    <!-- TAB PILIHAN -->
+    <div class="login-tabs">
+      <button class="login-tab <?= $loginTab==='user'?'active':'' ?>" onclick="window.location='?page=login&tab=user'">🛍️ Pembeli</button>
+      <button class="login-tab admin-tab <?= $loginTab==='admin'?'active':'' ?>" onclick="window.location='?page=login&tab=admin'">🏪 Penjual / Admin</button>
+    </div>
+    <?php if($loginTab==='admin'): ?>
+    <div style="text-align:center;"><span class="admin-badge-login">⭐ Area Khusus Admin & Penjual</span></div>
+    <?php endif; ?>
+    <?php if($error): ?><div class="alert alert-err">⚠️ <?= htmlspecialchars($error) ?></div><?php endif; ?>
+    <?php if($msg): ?><div class="alert alert-ok">✅ <?= htmlspecialchars(urldecode($msg)) ?></div><?php endif; ?>
+    <form method="POST">
+      <input type="hidden" name="action" value="login">
+      <input type="hidden" name="login_type" value="<?= $loginTab ?>">
+      <div class="fg"><label><?= $loginTab==='admin'?'Username Admin':'Username' ?></label><input type="text" name="username" required placeholder="Masukkan username" autofocus></div>
+      <div class="fg"><label>Password</label><input type="password" name="password" required placeholder="Masukkan password"></div>
+      <button type="submit" class="btn-p" style="<?= $loginTab==='admin'?'background:linear-gradient(135deg,#1A5FAF,#0D3B7A)':'' ?>">
+        <?= $loginTab==='admin'?'🏪 Masuk sebagai Admin':'🔑 Login Sekarang' ?>
+      </button>
+    </form>
+    <?php if($loginTab==='user'): ?>
+    <div class="auth-sw">Belum punya akun? <a href="?page=register">Daftar gratis</a></div>
+    <div class="auth-sw" style="margin-top:8px;"><a href="?page=login&tab=admin" style="color:var(--gray500);font-size:11px;">Anda penjual? Login di sini →</a></div>
+    <?php else: ?>
+    <div class="auth-sw"><a href="?page=login&tab=user">← Kembali ke Login Pembeli</a></div>
+    <?php endif; ?>
+    <div class="demo-box"><strong>🔑 Demo Login:</strong><br>
+      🏪 Admin: <strong>admin</strong> / <strong>admin123</strong><br>
+      🛍️ User: <strong>user1</strong> / <strong>user123</strong>
+    </div>
+  </div>
+</div>
 
-    // Helper Functions
-    function formatRupiah(angka) {
-        if (angka === '' || angka === null || isNaN(angka)) return '0';
-        let sisa = Math.floor(Math.abs(angka)).toString();
-        let rupiah = '';
-        while (sisa.length > 3) {
-            rupiah = '.' + sisa.substr(sisa.length - 3) + rupiah;
-            sisa = sisa.substr(0, sisa.length - 3);
-        }
-        rupiah = sisa + rupiah;
-        return rupiah;
-    }
+<?php
+/* ============================================================
+   REGISTER
+============================================================ */
+}elseif($page==='register'){
+?>
+<div class="page-topbar">
+  <a href="?page=login" class="back-btn">← Kembali ke Login</a>
+</div>
+<div class="auth-wrap" style="min-height:calc(100vh - 112px);">
+  <div class="auth-card">
+    <div class="auth-logo"><div class="auth-logo-i">📝</div><h2>Daftar Akun Baru</h2><p>Bergabung &amp; nikmati belanja cantik</p></div>
+    <?php if($error): ?><div class="alert alert-err">⚠️ <?= htmlspecialchars($error) ?></div><?php endif; ?>
+    <form method="POST">
+      <input type="hidden" name="action" value="register">
+      <div class="fg"><label>Nama Lengkap</label><input type="text" name="nama" required placeholder="Nama lengkap Anda"></div>
+      <div class="fg"><label>Username</label><input type="text" name="username" required placeholder="Username unik (3–20 karakter)" pattern="[a-zA-Z0-9_]{3,20}"></div>
+      <div class="fg"><label>No. HP / WhatsApp</label><input type="tel" name="telepon" placeholder="08xxxxxxxxxx"></div>
+      <div class="frow">
+        <div class="fg"><label>Password</label><input type="password" name="password" required placeholder="Min. 6 karakter"></div>
+        <div class="fg"><label>Konfirmasi</label><input type="password" name="password2" required placeholder="Ulangi password"></div>
+      </div>
+      <button type="submit" class="btn-p">📝 Daftar Sekarang</button>
+    </form>
+    <div class="auth-sw">Sudah punya akun? <a href="?page=login">Login di sini</a></div>
+  </div>
+</div>
 
-    function formatRupiahDisplay(angka) {
-        return 'Rp ' + formatRupiah(angka);
-    }
+<?php
+/* ============================================================
+   KERANJANG
+============================================================ */
+}elseif($page==='cart'){
+  if(!$is_login){header('Location: ?page=login');exit;}
+  $uid=$_SESSION['user_id'];
+  $crows=$db->query("SELECT c.id as cid,c.qty,p.id as pid,p.nama,p.harga,p.harga_coret,p.foto,p.stok,p.merek FROM cart c JOIN products p ON c.product_id=p.id WHERE c.user_id=$uid");
+  $citems=[]; $grand=0;
+  while($r=$crows->fetchArray(SQLITE3_ASSOC)){$citems[]=$r;$grand+=$r['harga']*$r['qty'];}
+?>
+<div class="page-topbar">
+  <a href="?page=home" class="back-btn">← Lanjut Belanja</a>
+  <span class="page-title-bar">🛒 Keranjang Belanja</span>
+</div>
+<div class="cart-wrap">
+  <?php if($msg): ?><div class="alert alert-ok">✅ <?= htmlspecialchars(urldecode($msg)) ?></div><?php endif; ?>
+  <?php if(empty($citems)): ?>
+  <div class="empty"><div class="empty-i">🛒</div><div class="empty-t">Keranjang kosong</div><div class="empty-s">Yuk cari bedak impianmu!</div><a href="?page=home" class="empty-btn">🛍️ Belanja Sekarang</a></div>
+  <?php else: ?>
+  <div class="cart-layout">
+    <div>
+      <?php foreach($citems as $ci): ?>
+      <div class="ci">
+        <div class="ci-img"><?php $cimg=foto_url($ci['foto']); if($cimg): ?><img src="<?= $cimg ?>" alt=""><?php else: ?>💄<?php endif; ?></div>
+        <div style="flex:1;min-width:0;">
+          <div class="ci-name"><?= htmlspecialchars($ci['nama']) ?></div>
+          <div style="font-size:10px;color:var(--gray500);"><?= htmlspecialchars($ci['merek']) ?></div>
+          <div class="ci-price"><?= rupiah($ci['harga']) ?>/pcs</div>
+          <div class="ci-sub">Subtotal: <?= rupiah($ci['harga']*$ci['qty']) ?></div>
+        </div>
+        <div class="ci-right">
+          <form method="POST" class="cart-qf"><input type="hidden" name="action" value="update_cart"><input type="hidden" name="cart_id" value="<?= $ci['cid'] ?>"><input type="number" name="qty" value="<?= $ci['qty'] ?>" min="1" max="<?= $ci['stok'] ?>"><button type="submit" class="bsm bsm-edit">✓</button></form>
+          <a href="?action=remove_cart&id=<?= $ci['cid'] ?>" class="bsm bsm-del" onclick="return confirm('Hapus?')">🗑 Hapus</a>
+        </div>
+      </div>
+      <?php endforeach; ?>
+    </div>
+    <div>
+      <div class="sum-box">
+        <div class="sum-t">📋 Ringkasan</div>
+        <div class="sum-row"><span>Subtotal (<?= count($citems) ?> produk)</span><span><?= rupiah($grand) ?></span></div>
+        <div class="sum-row"><span>Ongkir</span><span style="color:var(--green);">GRATIS ✅</span></div>
+        <div class="sum-row"><span style="font-weight:700;">Total</span><span class="sum-total"><?= rupiah($grand) ?></span></div>
+        <form method="POST">
+          <input type="hidden" name="action" value="checkout">
+          <div class="fg" style="margin-top:12px;"><label>Metode Bayar</label>
+            <select name="metode_bayar"><option value="tunai">💵 COD / Tunai</option><option value="transfer">🏦 Transfer Bank</option><option value="qris">📱 QRIS</option><option value="dompet_digital">💳 Dompet Digital</option></select>
+          </div>
+          <div class="fg"><label>Alamat Pengiriman</label><textarea name="alamat_kirim" rows="2" placeholder="Alamat lengkap..."><?= htmlspecialchars($_SESSION['user']['alamat']??'') ?></textarea></div>
+          <div class="fg"><label>Catatan (opsional)</label><textarea name="catatan" rows="2" placeholder="Catatan untuk penjual..."></textarea></div>
+          <button type="submit" class="btn-co">⚡ Checkout — <?= rupiah($grand) ?></button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <?php endif; ?>
+</div>
 
-    function hitungTotal() {
-        let subtotal = 0;
-        for (let item of items) {
-            subtotal += item.harga * item.qty;
-        }
-        let diskonNilai = subtotal * (diskonPersen / 100);
-        let afterDiskon = subtotal - diskonNilai;
-        let ppn = afterDiskon * 0.11;
-        let grandTotal = afterDiskon + ppn;
-        return {
-            subtotal: subtotal,
-            diskonNilai: diskonNilai,
-            afterDiskon: afterDiskon,
-            ppn: ppn,
-            grandTotal: grandTotal
-        };
-    }
+<?php
+/* ============================================================
+   STRUK
+============================================================ */
+}elseif($page==='struk'){
+  $oid=(int)($_GET['oid']??0);
+  $ord=$db->querySingle("SELECT o.*,u.nama,u.username,u.telepon FROM orders o JOIN users u ON o.user_id=u.id WHERE o.id=$oid",true);
+  // Ambil info toko dari admin
+  $toko=$db->querySingle("SELECT * FROM users WHERE role='admin' LIMIT 1",true);
+  if(!$ord): ?>
+<div class="page-topbar"><a href="?page=riwayat" class="back-btn">← Riwayat</a></div>
+<div class="empty"><div class="empty-i">❌</div><div class="empty-t">Order tidak ditemukan</div></div>
+  <?php else:
+    $oitems=$db->query("SELECT oi.*,p.nama as pnama FROM order_items oi JOIN products p ON oi.product_id=p.id WHERE oi.order_id=$oid");
+    $toko_logo = avatar_url($toko['foto_profil']??'');
+    $toko_nm = $toko['toko_nama'] ?: 'BeautyShop';
+    $toko_ds = $toko['toko_deskripsi'] ?: 'Toko Bedak Online Terpercaya';
+?>
+<div class="page-topbar" style="display:flex;gap:10px;">
+  <a href="?page=riwayat" class="back-btn" style="margin:0;">← Riwayat Order</a>
+  <span class="page-title-bar">🧾 Struk Pembelian</span>
+  <button onclick="window.print()" class="back-btn" style="margin:0;margin-left:auto;background:var(--pr);color:#fff;border-color:var(--pr);">🖨️ Print</button>
+</div>
+<div class="struk-wrap">
+  <div class="struk-box" id="struk-box">
+    <div class="struk-hdr">
+      <?php if($toko_logo): ?>
+        <img src="<?= $toko_logo ?>" style="width:60px;height:60px;border-radius:var(--r);object-fit:cover;margin:0 auto 8px;display:block;border:2px solid var(--border);" alt="logo">
+      <?php else: ?>
+        <div style="font-size:34px;">💄</div>
+      <?php endif; ?>
+      <div class="struk-brand"><?= htmlspecialchars($toko_nm) ?></div>
+      <div class="struk-sub"><?= htmlspecialchars($toko_ds) ?></div>
+      <div class="struk-sub">📞 <?= htmlspecialchars($toko['telepon']??'0812-3456-789') ?></div>
+      <div style="margin-top:12px;background:var(--gray50);padding:10px;border-radius:var(--rsm);text-align:left;">
+        <div class="struk-info">
+          <strong>STRUK PEMBELIAN</strong><br>
+          No. Order : <strong><?= htmlspecialchars($ord['kode_order']) ?></strong><br>
+          Tanggal   : <?= date('d M Y, H:i',strtotime($ord['created_at'])) ?> WIB<br>
+          Pembeli   : <?= htmlspecialchars($ord['nama']?:$ord['username']) ?><?php if($ord['telepon']): ?> (<?= htmlspecialchars($ord['telepon']) ?>)<?php endif; ?><br>
+          Bayar     : <?= strtoupper(str_replace('_',' ',$ord['metode_bayar'])) ?>
+          <?php if($ord['alamat_kirim']): ?><br>Alamat  : <?= htmlspecialchars($ord['alamat_kirim']) ?><?php endif; ?>
+        </div>
+      </div>
+    </div>
+    <div style="margin-bottom:10px;"><div style="font-size:10px;font-weight:700;color:var(--gray500);margin-bottom:6px;text-transform:uppercase;letter-spacing:.4px;">Detail Produk</div>
+      <?php while($it=$oitems->fetchArray(SQLITE3_ASSOC)): ?>
+      <div class="struk-item-r"><div><?= htmlspecialchars($it['pnama']) ?> <span style="color:var(--gray500);">(<?= $it['qty'] ?>x)</span></div><div style="font-weight:600;"><?= rupiah_p($it['subtotal']) ?></div></div>
+      <?php endwhile; ?>
+    </div>
+    <hr class="struk-divider">
+    <div class="struk-row"><span>Subtotal</span><span><?= rupiah_p($ord['total']) ?></span></div>
+    <div class="struk-row"><span>Ongkir</span><span style="color:var(--green);">GRATIS</span></div>
+    <div class="struk-total"><span>TOTAL BAYAR</span><span><?= rupiah_p($ord['total']) ?></span></div>
+    <?php if($ord['catatan']): ?><div style="margin-top:10px;padding:8px;background:var(--gray50);border-radius:5px;font-size:11px;color:var(--gray700);"><strong>📝 Catatan:</strong> <?= htmlspecialchars($ord['catatan']) ?></div><?php endif; ?>
+    <div class="struk-foot">✨ Terima kasih sudah belanja di <strong>BeautyShop</strong>!<br>Semoga cantik selalu dengan produk kami 💄<br><br><span style="color:var(--green);font-weight:700;">✅ LUNAS</span></div>
+  </div>
+  <button class="btn-print" onclick="window.print()">🖨️ Cetak / Print Struk</button>
+  <a href="?page=home" class="btn-back">← Lanjut Belanja</a>
+  <a href="?page=riwayat" class="btn-back">📋 Lihat Semua Order</a>
+</div>
+<?php endif; ?>
 
-    function updateTampilan() {
-        namaKasir = namaKasirInput.value;
-        kasirDisplay.innerText = namaKasir || 'Belum diisi';
-        
-        if (items.length === 0) {
-            keranjangTbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:40px;">✨ Keranjang belanja masih kosong ✨</td></tr>';
-        } else {
-            let html = '';
-            for (let i = 0; i < items.length; i++) {
-                let item = items[i];
-                let totalItem = item.harga * item.qty;
-                html += `<tr>
-                    <td>${escapeHtml(item.barang)}</td>
-                    <td>${formatRupiahDisplay(item.harga)}</td>
-                    <td>${item.qty}</td>
-                    <td>${formatRupiahDisplay(totalItem)}</td>
-                    <td><a class="aksi-hapus" onclick="hapusItem(${i})">Hapus</a></td>
-                </tr>`;
-            }
-            keranjangTbody.innerHTML = html;
-        }
-        
-        let total = hitungTotal();
-        subtotalDisplay.innerText = formatRupiahDisplay(total.subtotal);
-        diskonPersenDisplay.innerText = diskonPersen;
-        diskonNilaiDisplay.innerText = '- ' + formatRupiahDisplay(total.diskonNilai);
-        ppnDisplay.innerText = formatRupiahDisplay(total.ppn);
-        grandTotalDisplay.innerText = formatRupiahDisplay(total.grandTotal);
-        
-        if (!messageArea.innerHTML.includes('kurang')) {
-            messageArea.innerHTML = '';
-        }
-    }
+<?php
+/* ============================================================
+   RIWAYAT
+============================================================ */
+}elseif($page==='riwayat'){
+  if(!$is_login){header('Location: ?page=login');exit;}
+  $uid=$_SESSION['user_id'];
+  $wh=$is_admin?'':'WHERE o.user_id='.$uid;
+  $ordq=$db->query("SELECT o.*,u.nama,u.username FROM orders o JOIN users u ON o.user_id=u.id $wh ORDER BY o.created_at DESC");
+?>
+<div class="page-topbar">
+  <a href="<?= $is_admin?'?page=admin_dashboard':'?page=home' ?>" class="back-btn">← Kembali</a>
+  <span class="page-title-bar">📋 Riwayat Pembelian<?= $is_admin?' (Semua)':'' ?></span>
+</div>
+<div style="max-width:840px;margin:0 auto;padding:16px;">
+  <?php $ho=false; while($o=$ordq->fetchArray(SQLITE3_ASSOC)): $ho=true; ?>
+  <div class="ord-card">
+    <div class="ord-hdr">
+      <div>
+        <div class="ord-kode"><?= htmlspecialchars($o['kode_order']) ?></div>
+        <div class="ord-date">📅 <?= date('d M Y, H:i',strtotime($o['created_at'])) ?></div>
+        <?php if($is_admin): ?><div style="font-size:11px;color:var(--pr);">👤 <?= htmlspecialchars($o['nama']?:$o['username']) ?></div><?php endif; ?>
+        <div style="font-size:10px;color:var(--gray500);">💳 <?= strtoupper(str_replace('_',' ',$o['metode_bayar'])) ?></div>
+      </div>
+      <div style="text-align:right;"><span class="badge b-green">✅ Selesai</span><div class="ord-total" style="margin-top:5px;"><?= rupiah($o['total']) ?></div></div>
+    </div>
+    <div class="ord-items">
+      <?php $ois=$db->query("SELECT oi.*,p.nama FROM order_items oi JOIN products p ON oi.product_id=p.id WHERE oi.order_id={$o['id']}");
+      while($oi=$ois->fetchArray(SQLITE3_ASSOC)): ?><div class="ord-ir"><span>📦 <?= htmlspecialchars($oi['nama']) ?> × <?= $oi['qty'] ?></span><span><?= rupiah($oi['subtotal']) ?></span></div><?php endwhile; ?>
+    </div>
+    <div style="margin-top:9px;display:flex;gap:7px;flex-wrap:wrap;">
+      <a href="?page=struk&oid=<?= $o['id'] ?>" class="bsm bsm-edit">🖨️ Lihat Struk</a>
+    </div>
+  </div>
+  <?php endwhile; ?>
+  <?php if(!$ho): ?><div class="empty"><div class="empty-i">📋</div><div class="empty-t">Belum ada riwayat</div><a href="?page=home" class="empty-btn">🛍️ Belanja Sekarang</a></div><?php endif; ?>
+</div>
 
-    function escapeHtml(str) {
-        if (!str) return '';
-        return str.replace(/[&<>]/g, function(m) {
-            if (m === '&') return '&amp;';
-            if (m === '<') return '&lt;';
-            if (m === '>') return '&gt;';
-            return m;
-        });
-    }
+<?php
+/* ============================================================
+   PROFIL
+============================================================ */
+}elseif($page==='profil'){
+  if(!$is_login){header('Location: ?page=login');exit;}
+  $u=$_SESSION['user'];
+  $av = avatar_url($u['foto_profil']??'');
+?>
+<div class="page-topbar">
+  <a href="?page=home" class="back-btn">← Kembali</a>
+  <span class="page-title-bar">👤 Profil <?= $is_admin?'Admin / Penjual':'Saya' ?></span>
+</div>
+<div class="prof-wrap">
+  <?php if($msg): ?><div class="alert alert-ok">✅ <?= htmlspecialchars(urldecode($msg)) ?></div><?php endif; ?>
+  <?php if($error): ?><div class="alert alert-err">⚠️ <?= htmlspecialchars($error) ?></div><?php endif; ?>
 
-    function updateHarga() {
-        const select = document.getElementById('produk_select');
-        const hargaInput = document.getElementById('harga_item');
-        const selectedOption = select.options[select.selectedIndex];
-        if (selectedOption && selectedOption.value && selectedOption.value !== '- Pilih Produk -') {
-            const hargaAttr = selectedOption.getAttribute('data-harga');
-            if (hargaAttr) hargaInput.value = hargaAttr;
-        } else {
-            hargaInput.value = '';
-        }
-    }
+  <?php if($is_admin): ?>
+  <!-- TOKO CARD untuk Admin -->
+  <div class="toko-card">
+    <div class="toko-logo">
+      <?php if($av): ?><img src="<?= $av ?>" alt="Logo"><?php else: ?>🏪<?php endif; ?>
+    </div>
+    <div style="flex:1;">
+      <div class="toko-name"><?= htmlspecialchars($u['toko_nama']??($u['nama'].' Shop')) ?></div>
+      <div class="toko-desc"><?= htmlspecialchars($u['toko_deskripsi']??'Toko bedak online terpercaya') ?></div>
+      <div style="font-size:11px;opacity:.7;margin-top:5px;">@<?= htmlspecialchars($u['username']) ?> · ⭐ Administrator</div>
+      <div class="toko-stat">
+        <?php
+          $tp_=$db->querySingle("SELECT COUNT(*) FROM products WHERE aktif=1");
+          $to_=$db->querySingle("SELECT COUNT(*) FROM orders");
+          $tr_=(float)($db->querySingle("SELECT SUM(total) FROM orders")?:0);
+        ?>
+        <div class="toko-stat-item"><strong><?= $tp_ ?></strong>Produk</div>
+        <div class="toko-stat-item"><strong><?= $to_ ?></strong>Order</div>
+        <div class="toko-stat-item"><strong style="font-size:12px;"><?= rupiah_p($tr_) ?></strong>Revenue</div>
+      </div>
+    </div>
+  </div>
+  <?php else: ?>
+  <!-- HEADER PROFIL untuk User -->
+  <div class="prof-hdr">
+    <div>
+      <?php if($av): ?>
+        <img src="<?= $av ?>" class="avatar-img" alt="Avatar">
+      <?php else: ?>
+        <div class="avatar-placeholder">👤</div>
+      <?php endif; ?>
+    </div>
+    <div class="prof-hdr-info">
+      <div class="prof-name"><?= htmlspecialchars($u['nama']?:$u['username']) ?></div>
+      <div class="prof-role">🛍️ Pelanggan</div>
+      <div style="font-size:11px;opacity:.8;">@<?= htmlspecialchars($u['username']) ?></div>
+    </div>
+  </div>
+  <?php endif; ?>
 
-    function saveScrollPosition() {
-        scrollPosition = window.pageYOffset || document.documentElement.scrollTop;
-    }
+  <!-- FORM EDIT PROFIL -->
+  <div class="card" style="margin-bottom:14px;">
+    <div class="card-t">✏️ Edit Profil<?= $is_admin?' & Toko':'' ?></div>
+    <form method="POST" enctype="multipart/form-data">
+      <input type="hidden" name="action" value="update_profil">
+      <!-- FOTO PROFIL UPLOAD -->
+      <div class="avatar-form-wrap">
+        <div class="avatar-form-img" id="av-preview-wrap">
+          <?php if($av): ?>
+            <img src="<?= $av ?>" id="av-preview-img" alt="Foto Profil">
+          <?php else: ?>
+            <span id="av-placeholder"><?= $is_admin?'🏪':'👤' ?></span>
+            <img id="av-preview-img" src="" style="display:none;width:100%;height:100%;object-fit:cover;">
+          <?php endif; ?>
+        </div>
+        <div style="text-align:center;">
+          <button type="button" class="avatar-upload-btn" onclick="document.getElementById('foto-profil-input').click()">
+            📷 <?= $av?'Ganti':'Upload' ?> Foto <?= $is_admin?'Toko/Logo':'Profil' ?>
+          </button>
+          <div style="font-size:10px;color:var(--gray500);margin-top:4px;">JPG, PNG, WEBP · Maks 3MB</div>
+        </div>
+        <input type="file" id="foto-profil-input" name="foto_profil" accept="image/*" style="display:none;" onchange="previewAvatar(this)">
+      </div>
+      <div class="fg"><label>Nama Lengkap<?= $is_admin?' / Nama Admin':'' ?></label><input type="text" name="nama" value="<?= htmlspecialchars($u['nama']??'') ?>" required></div>
+      <div class="fg"><label>No. HP / WhatsApp</label><input type="tel" name="telepon" value="<?= htmlspecialchars($u['telepon']??'') ?>"></div>
+      <?php if(!$is_admin): ?>
+      <div class="fg"><label>Alamat Default</label><textarea name="alamat" rows="2"><?= htmlspecialchars($u['alamat']??'') ?></textarea></div>
+      <?php endif; ?>
+      <?php if($is_admin): ?>
+      <div class="fg"><label>Nama Toko</label><input type="text" name="toko_nama" value="<?= htmlspecialchars($u['toko_nama']??'') ?>" placeholder="Contoh: BeautyShop Official"></div>
+      <div class="fg"><label>Deskripsi Toko</label><textarea name="toko_deskripsi" rows="3" placeholder="Ceritakan tentang toko Anda..."><?= htmlspecialchars($u['toko_deskripsi']??'') ?></textarea></div>
+      <?php endif; ?>
+      <button type="submit" class="btn-p">💾 Simpan Perubahan</button>
+    </form>
+  </div>
 
-    function restoreScrollPosition() {
-        setTimeout(function() {
-            window.scrollTo({
-                top: scrollPosition,
-                behavior: 'instant'
-            });
-        }, 50);
-    }
+  <div class="card">
+    <div class="card-t">🔐 Ganti Password</div>
+    <form method="POST"><input type="hidden" name="action" value="ganti_password">
+      <div class="fg"><label>Password Lama</label><input type="password" name="password_lama" required placeholder="Password saat ini"></div>
+      <div class="frow">
+        <div class="fg"><label>Password Baru</label><input type="password" name="password_baru" required placeholder="Min. 6 karakter"></div>
+        <div class="fg"><label>Konfirmasi</label><input type="password" name="password_baru2" required placeholder="Ulangi password baru"></div>
+      </div>
+      <button type="submit" class="btn-p">🔐 Ganti Password</button>
+    </form>
+  </div>
+</div>
 
-    function tambahItem() {
-        const produkSelect = document.getElementById('produk_select');
-        const nama_produk = produkSelect.value;
-        const harga = parseFloat(document.getElementById('harga_item').value);
-        const jumlah = parseInt(document.getElementById('jumlah_item').value);
-        
-        if (nama_produk === '' || nama_produk === '- Pilih Produk -' || isNaN(harga) || harga <= 0 || isNaN(jumlah) || jumlah <= 0) {
-            alert('Mohon pilih produk dan isi harga serta jumlah dengan benar!');
-            return;
-        }
-        
-        items.push({
-            barang: nama_produk,
-            harga: harga,
-            qty: jumlah
-        });
-        
-        produkSelect.value = '- Pilih Produk -';
-        document.getElementById('harga_item').value = '0';
-        document.getElementById('jumlah_item').value = '1';
-        
-        updateTampilan();
-    }
+<?php
+/* ============================================================
+   WISHLIST
+============================================================ */
+}elseif($page==='wishlist'){
+  if(!$is_login){header('Location: ?page=login');exit;}
+  $uid=$_SESSION['user_id'];
+  $wlq=$db->query("SELECT p.* FROM wishlist w JOIN products p ON w.product_id=p.id WHERE w.user_id=$uid ORDER BY w.id DESC");
+?>
+<div class="page-topbar">
+  <a href="?page=home" class="back-btn">← Kembali</a>
+  <span class="page-title-bar">❤️ Wishlist Saya</span>
+</div>
+<div class="wl-wrap">
+  <div class="pgrid">
+    <?php $hw=false; while($p=$wlq->fetchArray(SQLITE3_ASSOC)): $hw=true; $img=foto_url($p['foto']); $dis=diskon_p($p['harga'],$p['harga_coret']); ?>
+    <div class="pc">
+      <?php if($dis>0): ?><div class="pb-disc">-<?= $dis ?>%</div><?php endif; ?>
+      <a href="?page=produk&id=<?= $p['id'] ?>"><div class="pc-img"><?php if($img): ?><img src="<?= $img ?>" alt="" loading="lazy"><?php else: ?>💄<?php endif; ?></div></a>
+      <div class="pc-info"><a href="?page=produk&id=<?= $p['id'] ?>"><div class="pc-name"><?= htmlspecialchars($p['nama']) ?></div></a><div class="pc-price"><span class="pc-pm"><?= rupiah($p['harga']) ?></span></div></div>
+      <div class="pc-actions">
+        <form method="POST" style="flex:1;display:flex;"><input type="hidden" name="action" value="add_cart"><input type="hidden" name="product_id" value="<?= $p['id'] ?>"><input type="hidden" name="qty" value="1"><button type="submit" class="btn-cart">+ Keranjang</button></form>
+        <a href="?action=wishlist&pid=<?= $p['id'] ?>" class="btn-buy" style="display:flex;align-items:center;justify-content:center;" onclick="return confirm('Hapus?')">🗑</a>
+      </div>
+    </div>
+    <?php endwhile; ?>
+    <?php if(!$hw): ?><div class="empty" style="grid-column:1/-1"><div class="empty-i">❤️</div><div class="empty-t">Wishlist kosong</div><div class="empty-s">Tambahkan produk favorit!</div><a href="?page=home" class="empty-btn">🛍️ Jelajahi Produk</a></div><?php endif; ?>
+  </div>
+</div>
 
-    function hapusItem(index) {
-        if (confirm('Hapus item ini?')) {
-            items.splice(index, 1);
-            updateTampilan();
-        }
-    }
+<?php
+/* ============================================================
+   NOTIFIKASI
+============================================================ */
+}elseif($page==='notifikasi'){
+  if(!$is_login){header('Location: ?page=login');exit;}
+  $uid=$_SESSION['user_id'];
+  $nq=$db->query("SELECT * FROM notifikasi WHERE user_id=$uid ORDER BY created_at DESC LIMIT 50");
+?>
+<div class="page-topbar">
+  <a href="?page=home" class="back-btn">← Kembali</a>
+  <span class="page-title-bar">🔔 Notifikasi</span>
+  <?php if($notif_count>0): ?><form method="GET" style="margin-left:auto;"><input type="hidden" name="action" value="baca_notif"><button class="bsm bsm-edit" type="submit">✅ Baca Semua</button></form><?php endif; ?>
+</div>
+<div class="notif-wrap">
+  <?php $hn=false; while($n=$nq->fetchArray(SQLITE3_ASSOC)): $hn=true; ?>
+  <div class="notif-item <?= !$n['dibaca']?'unread':'' ?>">
+    <?php if(!$n['dibaca']): ?><div class="notif-dot"></div><?php endif; ?>
+    <div style="flex:1;"><div class="notif-txt"><?= htmlspecialchars($n['pesan']) ?></div><div class="notif-time">🕐 <?= date('d M Y, H:i',strtotime($n['created_at'])) ?></div></div>
+  </div>
+  <?php endwhile; ?>
+  <?php if(!$hn): ?><div class="empty"><div class="empty-i">🔔</div><div class="empty-t">Tidak ada notifikasi</div></div><?php endif; ?>
+</div>
+<?php
+/* ============================================================
+   ADMIN DASHBOARD
+============================================================ */
+}elseif($page==='admin_dashboard'){
+  if(!$is_admin){header('Location: ?page=login');exit;}
+  $tp=$db->querySingle("SELECT COUNT(*) FROM products");
+  $to=$db->querySingle("SELECT COUNT(*) FROM orders");
+  $tr=(float)($db->querySingle("SELECT SUM(total) FROM orders")?:0);
+  $tu=$db->querySingle("SELECT COUNT(*) FROM users WHERE role='user'");
+  $rbm=(float)($db->querySingle("SELECT SUM(total) FROM orders WHERE strftime('%Y-%m',created_at)='".date('Y-m')."'")?:0);
+  $obm=(int)($db->querySingle("SELECT COUNT(*) FROM orders WHERE strftime('%Y-%m',created_at)='".date('Y-m')."'")?:0);
+  $recent=$db->query("SELECT o.*,u.nama,u.username FROM orders o JOIN users u ON o.user_id=u.id ORDER BY o.created_at DESC LIMIT 8");
+?>
+<div class="adm-layout">
+  <div class="adm-sb">
+    <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+      <?php $sb_av=avatar_url($_SESSION["user"]["foto_profil"]??''); ?>
+      <div style="width:36px;height:36px;border-radius:50%;background:var(--gray100);overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;border:2px solid var(--border);">
+        <?php if($sb_av): ?><img src="<?= $sb_av ?>" style="width:100%;height:100%;object-fit:cover;" alt=""><?php else: ?>🏪<?php endif; ?>
+      </div>
+      <div style="min-width:0;"><div style="font-size:12px;font-weight:700;color:var(--prd);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($_SESSION["user"]["toko_nama"]??($_SESSION["user"]["nama"]." Shop")) ?></div><div style="font-size:10px;color:var(--gray500);">⭐ Admin Panel</div></div>
+    </div>
+    <nav class="sb-nav">
+      <a href="?page=admin_dashboard" class="act">📊 Dashboard</a>
+      <a href="?page=admin_products">📦 Produk</a>
+      <a href="?page=add_product">➕ Tambah Produk</a>
+      <a href="?page=admin_orders">📈 Laporan</a>
+      <a href="?page=admin_users">👥 Users</a>
+      <a href="?page=riwayat">📋 Semua Order</a>
+      <div class="sb-sep"></div>
+      <a href="?page=home">🏠 Lihat Toko</a>
+    </nav>
+  </div>
+  <div class="adm-main">
+    <?php if($msg): ?><div class="alert alert-ok" style="margin-bottom:14px;">✅ <?= htmlspecialchars(urldecode($msg)) ?></div><?php endif; ?>
+    <!-- TOKO INFO CARD -->
+    <?php
+      $adm_u = $_SESSION['user'];
+      $adm_av = avatar_url($adm_u['foto_profil']??'');
+    ?>
+    <div class="toko-card" style="margin-bottom:18px;">
+      <div class="toko-logo">
+        <?php if($adm_av): ?><img src="<?= $adm_av ?>" alt="Logo"><?php else: ?>🏪<?php endif; ?>
+      </div>
+      <div style="flex:1;">
+        <div class="toko-name"><?= htmlspecialchars($adm_u['toko_nama']??($adm_u['nama'].' Shop')) ?></div>
+        <div class="toko-desc"><?= htmlspecialchars($adm_u['toko_deskripsi']??'Selamat datang di panel admin BeautyShop') ?></div>
+        <div style="font-size:11px;opacity:.7;margin-top:4px;">⭐ Admin · @<?= htmlspecialchars($adm_u['username']) ?> · <?= date('d M Y') ?></div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+          <a href="?page=profil" style="background:rgba(255,255,255,.2);color:#fff;padding:6px 14px;border-radius:50px;font-size:11px;font-weight:700;border:1px solid rgba(255,255,255,.4);">✏️ Edit Profil Toko</a>
+          <a href="?page=home" style="background:rgba(255,255,255,.2);color:#fff;padding:6px 14px;border-radius:50px;font-size:11px;font-weight:700;border:1px solid rgba(255,255,255,.4);">🏠 Lihat Toko</a>
+        </div>
+      </div>
+    </div>
+    <div class="adm-pt">📊 Dashboard Admin</div>
+    <div class="stats-g">
+      <div class="stat-c" data-icon="📦"><div class="stat-v"><?= $tp ?></div><div class="stat-l">Total Produk</div><div class="stat-d">↑ Aktif di toko</div></div>
+      <div class="stat-c" data-icon="🛒" style="border-left-color:var(--or);"><div class="stat-v" style="color:var(--or);"><?= $to ?></div><div class="stat-l">Total Order</div><div class="stat-d" style="color:var(--or);"><?= $obm ?> bulan ini</div></div>
+      <div class="stat-c" data-icon="💰" style="border-left-color:var(--green);"><div class="stat-v" style="color:var(--green);font-size:16px;"><?= rupiah_p($tr) ?></div><div class="stat-l">Total Pendapatan</div><div class="stat-d" style="color:var(--green);"><?= rupiah_p($rbm) ?> bln ini</div></div>
+      <div class="stat-c" data-icon="👥" style="border-left-color:#8B5CF6;"><div class="stat-v" style="color:#8B5CF6;"><?= $tu ?></div><div class="stat-l">Total Pelanggan</div><div class="stat-d" style="color:#8B5CF6;">↑ Aktif</div></div>
+    </div>
+    <div class="card">
+      <div class="card-t">📋 Order Terbaru</div>
+      <div class="tbl"><table>
+        <tr><th>No. Order</th><th>Pembeli</th><th>Total</th><th>Metode</th><th>Tanggal</th><th>Aksi</th></tr>
+        <?php while($o=$recent->fetchArray(SQLITE3_ASSOC)): ?>
+        <tr><td><strong style="color:var(--pr);"><?= htmlspecialchars($o['kode_order']) ?></strong></td><td><?= htmlspecialchars($o['nama']?:$o['username']) ?></td><td style="color:var(--or);font-weight:700;"><?= rupiah($o['total']) ?></td><td><span class="badge b-blue"><?= strtoupper($o['metode_bayar']) ?></span></td><td><?= date('d/m/Y H:i',strtotime($o['created_at'])) ?></td><td><a href="?page=struk&oid=<?= $o['id'] ?>" class="bsm bsm-edit">🖨️ Struk</a></td></tr>
+        <?php endwhile; ?>
+      </table></div>
+    </div>
+  </div>
+</div>
 
-    function terapkanDiskon() {
-        let diskon_baru = parseInt(diskonInput.value);
-        if (isNaN(diskon_baru)) diskon_baru = 0;
-        if (diskon_baru >= 0 && diskon_baru <= 100) {
-            diskonPersen = diskon_baru;
-            updateTampilan();
-        } else {
-            alert('Diskon harus antara 0-100%');
-        }
-    }
+<?php
+/* ============================================================
+   ADMIN PRODUK
+============================================================ */
+}elseif($page==='admin_products'){
+  if(!$is_admin){header('Location: ?page=login');exit;}
+  $paq=$db->query("SELECT * FROM products ORDER BY id DESC");
+  $fm=$_GET['msg']??'';
+?>
+<div class="adm-layout">
+  <div class="adm-sb">
+    <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+      <?php $sb_av=avatar_url($_SESSION["user"]["foto_profil"]??''); ?>
+      <div style="width:36px;height:36px;border-radius:50%;background:var(--gray100);overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;border:2px solid var(--border);">
+        <?php if($sb_av): ?><img src="<?= $sb_av ?>" style="width:100%;height:100%;object-fit:cover;" alt=""><?php else: ?>🏪<?php endif; ?>
+      </div>
+      <div style="min-width:0;"><div style="font-size:12px;font-weight:700;color:var(--prd);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($_SESSION["user"]["toko_nama"]??($_SESSION["user"]["nama"]." Shop")) ?></div><div style="font-size:10px;color:var(--gray500);">⭐ Admin Panel</div></div>
+    </div>
+    <nav class="sb-nav">
+      <a href="?page=admin_dashboard">📊 Dashboard</a>
+      <a href="?page=admin_products" class="act">📦 Produk</a>
+      <a href="?page=add_product">➕ Tambah Produk</a>
+      <a href="?page=admin_orders">📈 Laporan</a>
+      <a href="?page=admin_users">👥 Users</a>
+      <a href="?page=riwayat">📋 Semua Order</a>
+      <div class="sb-sep"></div>
+      <a href="?page=home">🏠 Lihat Toko</a>
+    </nav>
+  </div>
+  <div class="adm-main">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <a href="?page=admin_dashboard" class="back-btn" style="margin:0;">← Dashboard</a>
+        <div class="adm-pt" style="margin:0;">📦 Kelola Produk</div>
+      </div>
+      <a href="?page=add_product" style="background:var(--pr);color:#fff;padding:9px 16px;border-radius:var(--rsm);font-weight:700;font-size:12px;">➕ Tambah Produk</a>
+    </div>
+    <?php if($fm): ?><div class="alert alert-ok">✅ <?= htmlspecialchars(urldecode($fm)) ?></div><?php endif; ?>
+    <div class="card">
+      <div class="tbl"><table>
+        <tr><th>Foto</th><th>Produk</th><th>Kategori</th><th>Harga</th><th>Stok</th><th>Terjual</th><th>Status</th><th>Aksi</th></tr>
+        <?php while($p=$paq->fetchArray(SQLITE3_ASSOC)): $pimg=foto_url($p['foto']); ?>
+        <tr>
+          <td><?php if($pimg): ?><img src="<?= $pimg ?>" style="width:44px;height:44px;object-fit:cover;border-radius:6px;"><?php else: ?><div style="width:44px;height:44px;background:var(--gray100);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:22px;">💄</div><?php endif; ?></td>
+          <td><div style="font-weight:600;font-size:12px;"><?= htmlspecialchars($p['nama']) ?></div><div style="font-size:10px;color:var(--gray500);"><?= htmlspecialchars($p['merek']) ?> | <?= htmlspecialchars($p['berat']) ?></div></td>
+          <td><span class="badge b-blue"><?= htmlspecialchars($p['kategori']) ?></span></td>
+          <td><div style="font-weight:700;color:var(--or);font-size:12px;"><?= rupiah($p['harga']) ?></div><?php if($p['harga_coret']>0): ?><div style="font-size:10px;color:var(--gray500);text-decoration:line-through;"><?= rupiah($p['harga_coret']) ?></div><?php endif; ?></td>
+          <td><span class="badge <?= $p['stok']<5?'b-or':'b-green' ?>"><?= $p['stok'] ?></span></td>
+          <td style="font-weight:600;"><?= $p['terjual'] ?></td>
+          <td><span class="badge <?= $p['aktif']?'b-green':'b-red' ?>"><?= $p['aktif']?'✅ Aktif':'❌ Nonaktif' ?></span></td>
+          <td style="white-space:nowrap;">
+            <button class="bsm bsm-edit" onclick='openEP(<?= json_encode($p) ?>)'>✏️ Edit</button>
+            <a href="?action=delete_product&id=<?= $p['id'] ?>" class="bsm bsm-del" onclick="return confirm('Hapus produk ini?')">🗑️</a>
+          </td>
+        </tr>
+        <?php endwhile; ?>
+      </table></div>
+    </div>
+  </div>
+</div>
+<!-- MODAL EDIT PRODUK -->
+<div id="epModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:400;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:#fff;border-radius:var(--r);padding:22px;max-width:580px;width:100%;max-height:92vh;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;margin-bottom:18px;"><h3 style="font-size:16px;font-weight:800;">✏️ Edit Produk</h3><button onclick="closeEP()" style="background:none;border:none;font-size:18px;cursor:pointer;">✕</button></div>
+    <form method="POST" enctype="multipart/form-data">
+      <input type="hidden" name="action" value="edit_product"><input type="hidden" name="id" id="ep-id">
+      <div class="frow"><div class="fg"><label>Nama Produk *</label><input type="text" name="nama" id="ep-nama" required></div><div class="fg"><label>Merek</label><input type="text" name="merek" id="ep-merek"></div></div>
+      <div class="fg"><label>Deskripsi</label><textarea name="deskripsi" id="ep-desc" rows="3"></textarea></div>
+      <div class="frow"><div class="fg"><label>Harga Jual *</label><input type="number" name="harga" id="ep-harga" required></div><div class="fg"><label>Harga Coret</label><input type="number" name="harga_coret" id="ep-hcoret"></div></div>
+      <div class="frow"><div class="fg"><label>Stok *</label><input type="number" name="stok" id="ep-stok" required></div><div class="fg"><label>Berat/Volume</label><input type="text" name="berat" id="ep-berat"></div></div>
+      <div class="frow">
+        <div class="fg"><label>Kategori</label><select name="kategori" id="ep-kat"><option value="Bedak Tabur">Bedak Tabur</option><option value="Bedak Padat">Bedak Padat</option><option value="BB Cream">BB Cream</option><option value="Foundation">Foundation</option><option value="Setting Powder">Setting Powder</option><option value="Loose Powder">Loose Powder</option></select></div>
+        <div class="fg"><label>Status</label><select name="aktif" id="ep-aktif"><option value="1">✅ Aktif</option><option value="0">❌ Nonaktif</option></select></div>
+      </div>
+      <div class="fg">
+        <label>📷 Foto Produk</label>
+        <!-- Preview foto existing + upload baru -->
+        <div style="display:flex;align-items:flex-start;gap:12px;padding:12px;background:var(--gray50);border-radius:var(--rsm);margin-bottom:10px;">
+          <div id="ep-foto-wrap" style="width:80px;height:80px;border-radius:var(--rsm);overflow:hidden;background:var(--gray100);display:flex;align-items:center;justify-content:center;font-size:32px;flex-shrink:0;border:2px solid var(--border);">
+            <img id="ep-prev" src="" style="display:none;width:100%;height:100%;object-fit:cover;" alt="">
+            <span id="ep-no-foto">💄</span>
+          </div>
+          <div style="flex:1;">
+            <div style="font-size:11px;color:var(--gray500);margin-bottom:6px;">Foto saat ini. Klik tombol di bawah untuk mengganti.</div>
+            <button type="button" class="avatar-upload-btn" style="font-size:11px;padding:6px 14px;" onclick="document.getElementById('ep-foto-inp').click()">🖼️ Ganti Foto Produk</button>
+            <div style="font-size:10px;color:var(--gray500);margin-top:4px;">JPG, PNG, WEBP · Maks 5MB</div>
+          </div>
+        </div>
+        <input type="file" id="ep-foto-inp" name="foto" accept="image/*" style="display:none;" onchange="prevProdFoto(this)">
+      </div>
+      <div style="display:flex;gap:9px;"><button type="submit" class="btn-p" style="flex:1;">💾 Simpan</button><button type="button" onclick="closeEP()" style="flex:1;height:45px;background:var(--gray100);border:none;border-radius:var(--rsm);font-weight:600;cursor:pointer;">Batal</button></div>
+    </form>
+  </div>
+</div>
 
-    function handleBayarInput(input) {
-        let rawValue = input.value.replace(/\./g, '').replace(/[^\d]/g, '');
-        let formatted = formatRupiah(rawValue);
-        input.value = formatted;
-    }
+<?php
+/* ============================================================
+   TAMBAH PRODUK
+============================================================ */
+}elseif($page==='add_product'){
+  if(!$is_admin){header('Location: ?page=login');exit;}
+?>
+<div class="adm-layout">
+  <div class="adm-sb">
+    <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+      <?php $sb_av=avatar_url($_SESSION["user"]["foto_profil"]??''); ?>
+      <div style="width:36px;height:36px;border-radius:50%;background:var(--gray100);overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;border:2px solid var(--border);">
+        <?php if($sb_av): ?><img src="<?= $sb_av ?>" style="width:100%;height:100%;object-fit:cover;" alt=""><?php else: ?>🏪<?php endif; ?>
+      </div>
+      <div style="min-width:0;"><div style="font-size:12px;font-weight:700;color:var(--prd);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($_SESSION["user"]["toko_nama"]??($_SESSION["user"]["nama"]." Shop")) ?></div><div style="font-size:10px;color:var(--gray500);">⭐ Admin Panel</div></div>
+    </div>
+    <nav class="sb-nav">
+      <a href="?page=admin_dashboard">📊 Dashboard</a>
+      <a href="?page=admin_products">📦 Produk</a>
+      <a href="?page=add_product" class="act">➕ Tambah Produk</a>
+      <a href="?page=admin_orders">📈 Laporan</a>
+      <a href="?page=admin_users">👥 Users</a>
+      <a href="?page=riwayat">📋 Semua Order</a>
+      <div class="sb-sep"></div>
+      <a href="?page=home">🏠 Lihat Toko</a>
+    </nav>
+  </div>
+  <div class="adm-main">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:18px;">
+      <a href="?page=admin_products" class="back-btn" style="margin:0;">← Kembali ke Produk</a>
+      <div class="adm-pt" style="margin:0;">➕ Tambah Produk Baru</div>
+    </div>
+    <div class="card" style="max-width:660px;">
+      <form method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="action" value="add_product">
+        <div class="frow"><div class="fg"><label>Nama Produk *</label><input type="text" name="nama" required placeholder="Contoh: Bedak Wardah Lightening"></div><div class="fg"><label>Merek *</label><input type="text" name="merek" required placeholder="Contoh: Wardah"></div></div>
+        <!-- UPLOAD FOTO PRODUK -->
+        <div class="fg">
+          <label>📷 Foto Produk Utama (Upload oleh Admin)</label>
+          <div class="upzone" onclick="document.getElementById('addFoto').click()">
+            <div class="upzone-icon">🖼️</div>
+            <div class="upzone-txt"><strong>Klik untuk upload foto produk</strong><br>JPG, PNG, WEBP – Maks 5MB · Rasio 1:1 terbaik</div>
+          </div>
+          <input type="file" id="addFoto" name="foto" accept="image/*" style="display:none;" onchange="prevImg(this,'addPrev')">
+          <img id="addPrev" src="" class="up-prev">
+        </div>
+        <div class="fg"><label>Deskripsi Produk</label><textarea name="deskripsi" rows="5" placeholder="Tuliskan deskripsi lengkap: kegunaan, kandungan, cara pemakaian, dll..."></textarea></div>
+        <div class="frow"><div class="fg"><label>Harga Jual (Rp) *</label><input type="number" name="harga" required placeholder="0" min="0"></div><div class="fg"><label>Harga Coret/Normal (Rp)</label><input type="number" name="harga_coret" placeholder="0 = tidak ada diskon" min="0"></div></div>
+        <div class="frow"><div class="fg"><label>Stok *</label><input type="number" name="stok" required placeholder="0" min="0"></div><div class="fg"><label>Berat / Volume</label><input type="text" name="berat" placeholder="Contoh: 10g, 100ml"></div></div>
+        <div class="fg"><label>Kategori</label>
+          <select name="kategori"><option value="">-- Pilih Kategori --</option><option value="Bedak Tabur">Bedak Tabur</option><option value="Bedak Padat">Bedak Padat</option><option value="BB Cream">BB Cream</option><option value="Foundation">Foundation</option><option value="Setting Powder">Setting Powder</option><option value="Loose Powder">Loose Powder</option></select>
+        </div>
+        <button type="submit" class="btn-p" style="font-size:15px;">📦 Tambahkan Produk ke Toko</button>
+      </form>
+    </div>
+  </div>
+</div>
 
-    function getBayarNumeric() {
-        let raw = bayarDisplay.value.replace(/\./g, '').replace(/[^\d]/g, '');
-        return raw === '' ? 0 : parseInt(raw, 10);
-    }
+<?php
+/* ============================================================
+   LAPORAN PENJUALAN
+============================================================ */
+}elseif($page==='admin_orders'){
+  if(!$is_admin){header('Location: ?page=login');exit;}
+  $thn=(int)($_GET['tahun']??date('Y'));
+  $bnames=['','Jan','Feb','Mar','Apr','Mei','Jun','Jul','Ags','Sep','Okt','Nov','Des'];
+  // Bulanan
+  $monthly=[];
+  for($m=1;$m<=12;$m++){
+    $ym=$thn.'-'.str_pad($m,2,'0',STR_PAD_LEFT);
+    $monthly[$m]=['total'=>(float)($db->querySingle("SELECT SUM(total) FROM orders WHERE strftime('%Y-%m',created_at)='$ym'")?:0),'count'=>(int)($db->querySingle("SELECT COUNT(*) FROM orders WHERE strftime('%Y-%m',created_at)='$ym'")?:0)];
+  }
+  // Tahunan
+  $yearly=[];
+  for($y=date('Y')-4;$y<=date('Y');$y++){
+    $yearly[$y]=['total'=>(float)($db->querySingle("SELECT SUM(total) FROM orders WHERE strftime('%Y',created_at)='$y'")?:0),'count'=>(int)($db->querySingle("SELECT COUNT(*) FROM orders WHERE strftime('%Y',created_at)='$y'")?:0)];
+  }
+  // Metode bayar
+  $mq=$db->query("SELECT metode_bayar,COUNT(*) as cnt,SUM(total) as total FROM orders GROUP BY metode_bayar ORDER BY total DESC");
+  $mdata=[]; while($r=$mq->fetchArray(SQLITE3_ASSOC)) $mdata[]=$r;
+  // Top produk
+  $tpq=$db->query("SELECT p.nama,SUM(oi.qty) as qty,SUM(oi.subtotal) as rev FROM order_items oi JOIN products p ON oi.product_id=p.id GROUP BY oi.product_id ORDER BY rev DESC LIMIT 8");
+  $mxm=max(array_column($monthly,'total'))?:1;
+  $mxy=max(array_column($yearly,'total'))?:1;
+  $tot_thn=array_sum(array_column($monthly,'total'));
+  $tot_ord=array_sum(array_column($monthly,'count'));
+?>
+<div class="adm-layout">
+  <div class="adm-sb">
+    <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+      <?php $sb_av=avatar_url($_SESSION["user"]["foto_profil"]??''); ?>
+      <div style="width:36px;height:36px;border-radius:50%;background:var(--gray100);overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;border:2px solid var(--border);">
+        <?php if($sb_av): ?><img src="<?= $sb_av ?>" style="width:100%;height:100%;object-fit:cover;" alt=""><?php else: ?>🏪<?php endif; ?>
+      </div>
+      <div style="min-width:0;"><div style="font-size:12px;font-weight:700;color:var(--prd);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($_SESSION["user"]["toko_nama"]??($_SESSION["user"]["nama"]." Shop")) ?></div><div style="font-size:10px;color:var(--gray500);">⭐ Admin Panel</div></div>
+    </div>
+    <nav class="sb-nav">
+      <a href="?page=admin_dashboard">📊 Dashboard</a>
+      <a href="?page=admin_products">📦 Produk</a>
+      <a href="?page=add_product">➕ Tambah Produk</a>
+      <a href="?page=admin_orders" class="act">📈 Laporan</a>
+      <a href="?page=admin_users">👥 Users</a>
+      <a href="?page=riwayat">📋 Semua Order</a>
+      <div class="sb-sep"></div>
+      <a href="?page=home">🏠 Lihat Toko</a>
+    </nav>
+  </div>
+  <div class="adm-main">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <a href="?page=admin_dashboard" class="back-btn" style="margin:0;">← Dashboard</a>
+        <div class="adm-pt" style="margin:0;">📈 Laporan Penjualan</div>
+      </div>
+      <div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap;">
+        <form method="GET" style="display:flex;gap:7px;align-items:center;">
+          <input type="hidden" name="page" value="admin_orders">
+          <select name="tahun" style="padding:7px 11px;border:1.5px solid var(--border);border-radius:var(--rsm);font-size:12px;background:#fff;font-family:inherit;">
+            <?php for($y=date('Y')-4;$y<=date('Y');$y++): ?><option value="<?= $y ?>" <?= $thn==$y?'selected':'' ?>><?= $y ?></option><?php endfor; ?>
+          </select>
+          <button type="submit" class="bsm bsm-edit">🔍 Filter</button>
+        </form>
+        <button onclick="window.print()" class="bsm" style="background:var(--pr);color:#fff;padding:7px 13px;">🖨️ Print</button>
+      </div>
+    </div>
+    <!-- RINGKASAN -->
+    <div class="stats-g" style="margin-bottom:18px;">
+      <div class="stat-c" style="border-left-color:var(--or);"><div class="stat-v" style="color:var(--or);font-size:16px;"><?= rupiah_p($tot_thn) ?></div><div class="stat-l">Total Pendapatan <?= $thn ?></div></div>
+      <div class="stat-c"><div class="stat-v"><?= $tot_ord ?></div><div class="stat-l">Total Order <?= $thn ?></div></div>
+      <div class="stat-c" style="border-left-color:var(--green);"><div class="stat-v" style="color:var(--green);font-size:16px;"><?= $tot_ord>0?rupiah_p($tot_thn/$tot_ord):rupiah_p(0) ?></div><div class="stat-l">Rata-rata per Order</div></div>
+    </div>
+    <!-- REKAP BULANAN -->
+    <div class="card" style="margin-bottom:18px;">
+      <div class="card-t">📅 Rekap Bulanan — Tahun <?= $thn ?></div>
+      <div style="margin-bottom:14px;">
+        <?php foreach($monthly as $m=>$d): $w=$mxm>0?round($d['total']/$mxm*100):0; $isCur=$m==date('n')&&$thn==date('Y'); ?>
+        <div class="ch-row">
+          <div class="ch-lbl"><?= $bnames[$m] ?></div>
+          <div class="ch-bar-w"><div class="ch-bar" style="width:<?= $w ?>%;background:<?= $isCur?'var(--or)':'var(--prl)' ?>;"><?php if($w>15): ?><span class="ch-bv"><?= rupiah_p($d['total']) ?></span><?php endif; ?></div></div>
+          <?php if($w<=15&&$d['total']>0): ?><div class="ch-vo"><?= rupiah_p($d['total']) ?></div><?php endif; ?>
+          <div style="font-size:10px;color:var(--gray500);white-space:nowrap;"><?= $d['count'] ?> order</div>
+        </div>
+        <?php endforeach; ?>
+      </div>
+      <div class="tbl"><table>
+        <tr><th>Bulan</th><th>Order</th><th>Pendapatan</th><th>Rata-rata</th></tr>
+        <?php foreach($monthly as $m=>$d): $isCur=$m==date('n')&&$thn==date('Y'); ?>
+        <tr <?= $isCur?'style="background:#FFFBF5;"':'' ?>>
+          <td><strong><?= $bnames[$m] ?> <?= $thn ?></strong><?= $isCur?' <span class="badge b-or">Bln Ini</span>':'' ?></td>
+          <td><?= $d['count'] ?> order</td>
+          <td style="font-weight:700;color:var(--or);"><?= rupiah($d['total']) ?></td>
+          <td><?= $d['count']>0?rupiah($d['total']/$d['count']):'-' ?></td>
+        </tr>
+        <?php endforeach; ?>
+        <tr style="background:var(--gray100);font-weight:800;"><td>📊 TOTAL <?= $thn ?></td><td><?= $tot_ord ?> order</td><td style="color:var(--or);"><?= rupiah($tot_thn) ?></td><td><?= $tot_ord>0?rupiah($tot_thn/$tot_ord):'-' ?></td></tr>
+      </table></div>
+    </div>
+    <!-- REKAP TAHUNAN -->
+    <div class="card" style="margin-bottom:18px;">
+      <div class="card-t">📆 Rekap Tahunan (5 Tahun Terakhir)</div>
+      <div style="margin-bottom:14px;">
+        <?php foreach($yearly as $y=>$d): $wy=$mxy>0?round($d['total']/$mxy*100):0; $isCY=$y==date('Y'); ?>
+        <div class="ch-row">
+          <div class="ch-lbl"><?= $y ?></div>
+          <div class="ch-bar-w"><div class="ch-bar" style="width:<?= $wy ?>%;background:<?= $isCY?'var(--or)':'var(--prd)' ?>;"><?php if($wy>15): ?><span class="ch-bv"><?= rupiah_p($d['total']) ?></span><?php endif; ?></div></div>
+          <?php if($wy<=15&&$d['total']>0): ?><div class="ch-vo"><?= rupiah_p($d['total']) ?></div><?php endif; ?>
+          <div style="font-size:10px;color:var(--gray500);white-space:nowrap;"><?= $d['count'] ?> order</div>
+        </div>
+        <?php endforeach; ?>
+      </div>
+      <div class="tbl"><table>
+        <tr><th>Tahun</th><th>Order</th><th>Total Pendapatan</th></tr>
+        <?php foreach($yearly as $y=>$d): ?><tr><td><strong><?= $y ?></strong><?= $y==date('Y')?' <span class="badge b-or">Tahun Ini</span>':'' ?></td><td><?= $d['count'] ?></td><td style="font-weight:700;color:var(--or);"><?= rupiah($d['total']) ?></td></tr><?php endforeach; ?>
+      </table></div>
+    </div>
+    <!-- METODE BAYAR -->
+    <div class="card" style="margin-bottom:18px;">
+      <div class="card-t">💳 Rekap Metode Pembayaran</div>
+      <div class="tbl"><table>
+        <tr><th>Metode</th><th>Jumlah Order</th><th>Total</th></tr>
+        <?php foreach($mdata as $md): ?><tr><td><?= strtoupper(str_replace('_',' ',$md['metode_bayar'])) ?></td><td><?= $md['cnt'] ?></td><td style="font-weight:700;color:var(--or);"><?= rupiah($md['total']) ?></td></tr><?php endforeach; ?>
+      </table></div>
+    </div>
+    <!-- TOP PRODUK -->
+    <div class="card">
+      <div class="card-t">🏆 Produk Terlaris Sepanjang Masa</div>
+      <div class="tbl"><table>
+        <tr><th>#</th><th>Nama Produk</th><th>Terjual</th><th>Total Pendapatan</th></tr>
+        <?php $rk=1; while($tp=$tpq->fetchArray(SQLITE3_ASSOC)): ?>
+        <tr><td><span class="badge <?= $rk==1?'b-or':($rk==2?'b-blue':'b-green') ?>"><?= $rk++ ?></span></td><td style="font-weight:600;"><?= htmlspecialchars($tp['nama']) ?></td><td><?= $tp['qty'] ?> pcs</td><td style="font-weight:700;color:var(--or);"><?= rupiah($tp['rev']) ?></td></tr>
+        <?php endwhile; ?>
+      </table></div>
+    </div>
+  </div>
+</div>
 
-    function prosesBayar() {
-        let bayar = getBayarNumeric();
-        let total = hitungTotal();
-        let grand_total = total.grandTotal;
-        
-        if (bayar >= grand_total) {
-            let kembalian = bayar - grand_total;
-            
-            currentStrukData = {
-                nama_kasir: namaKasir || 'Tidak diisi',
-                items: JSON.parse(JSON.stringify(items)),
-                subtotal: total.subtotal,
-                diskon_persen: diskonPersen,
-                diskon_nilai: total.diskonNilai,
-                ppn: total.ppn,
-                grand_total: grand_total,
-                bayar: bayar,
-                kembalian: kembalian,
-                waktu: new Date().toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'medium' })
-            };
-            
-            // Reset transaksi
-            items = [];
-            diskonPersen = 0;
-            namaKasir = '';
-            namaKasirInput.value = '';
-            diskonInput.value = '0';
-            bayarDisplay.value = '';
-            updateTampilan();
-            
-            // Tampilkan modal struk
-            tampilkanStruk(currentStrukData);
-        } else {
-            messageArea.innerHTML = '<div class="error">💸 Uang yang dibayarkan kurang!</div>';
-            setTimeout(() => {
-                if (messageArea.innerHTML.includes('kurang')) messageArea.innerHTML = '';
-            }, 3000);
-        }
-    }
+<?php
+/* ============================================================
+   ADMIN USERS
+============================================================ */
+}elseif($page==='admin_users'){
+  if(!$is_admin){header('Location: ?page=login');exit;}
+  $uq=$db->query("SELECT u.*,(SELECT COUNT(*) FROM orders WHERE user_id=u.id) as to_,(SELECT SUM(total) FROM orders WHERE user_id=u.id) as tb_ FROM users u ORDER BY u.created_at DESC");
+  $ufm=$_GET['msg']??'';
+?>
+<div class="adm-layout">
+  <div class="adm-sb">
+    <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+      <?php $sb_av=avatar_url($_SESSION["user"]["foto_profil"]??''); ?>
+      <div style="width:36px;height:36px;border-radius:50%;background:var(--gray100);overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;border:2px solid var(--border);">
+        <?php if($sb_av): ?><img src="<?= $sb_av ?>" style="width:100%;height:100%;object-fit:cover;" alt=""><?php else: ?>🏪<?php endif; ?>
+      </div>
+      <div style="min-width:0;"><div style="font-size:12px;font-weight:700;color:var(--prd);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($_SESSION["user"]["toko_nama"]??($_SESSION["user"]["nama"]." Shop")) ?></div><div style="font-size:10px;color:var(--gray500);">⭐ Admin Panel</div></div>
+    </div>
+    <nav class="sb-nav">
+      <a href="?page=admin_dashboard">📊 Dashboard</a>
+      <a href="?page=admin_products">📦 Produk</a>
+      <a href="?page=add_product">➕ Tambah Produk</a>
+      <a href="?page=admin_orders">📈 Laporan</a>
+      <a href="?page=admin_users" class="act">👥 Users</a>
+      <a href="?page=riwayat">📋 Semua Order</a>
+      <div class="sb-sep"></div>
+      <a href="?page=home">🏠 Lihat Toko</a>
+    </nav>
+  </div>
+  <div class="adm-main">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:18px;">
+      <a href="?page=admin_dashboard" class="back-btn" style="margin:0;">← Dashboard</a>
+      <div class="adm-pt" style="margin:0;">👥 Kelola Pengguna</div>
+    </div>
+    <?php if($ufm): ?><div class="alert alert-ok">✅ <?= htmlspecialchars(urldecode($ufm)) ?></div><?php endif; ?>
+    <div class="card">
+      <div class="tbl"><table>
+        <tr><th>Nama</th><th>Username</th><th>Role</th><th>No. HP</th><th>Total Order</th><th>Total Belanja</th><th>Bergabung</th><th>Aksi</th></tr>
+        <?php while($u=$uq->fetchArray(SQLITE3_ASSOC)): ?>
+        <tr>
+          <td><div style="display:flex;align-items:center;gap:8px;"><div style="width:32px;height:32px;border-radius:50%;background:var(--gray100);display:flex;align-items:center;justify-content:center;font-size:14px;"><?= $u['role']==='admin'?'⭐':'👤' ?></div><span style="font-weight:600;font-size:12px;"><?= htmlspecialchars($u['nama']?:'-') ?></span></div></td>
+          <td style="color:var(--pr);font-weight:600;">@<?= htmlspecialchars($u['username']) ?></td>
+          <td><span class="badge <?= $u['role']==='admin'?'b-or':'b-blue' ?>"><?= $u['role']==='admin'?'⭐ Admin':'👤 User' ?></span></td>
+          <td><?= htmlspecialchars($u['telepon']?:'-') ?></td>
+          <td><?= $u['to_'] ?> order</td>
+          <td style="font-weight:600;color:var(--or);"><?= rupiah($u['tb_']?:0) ?></td>
+          <td><?= date('d/m/Y',strtotime($u['created_at'])) ?></td>
+          <td><?php if($u['id']!=1): ?><a href="?action=delete_user&id=<?= $u['id'] ?>" class="bsm bsm-del" onclick="return confirm('Hapus user ini?')">🗑️</a><?php else: ?><span style="font-size:10px;color:var(--gray500);">Terlindungi</span><?php endif; ?></td>
+        </tr>
+        <?php endwhile; ?>
+      </table></div>
+    </div>
+  </div>
+</div>
 
-    function tampilkanStruk(data) {
-        // Simpan posisi scroll sebelum modal terbuka
-        saveScrollPosition();
-        
-        let itemsHtml = '';
-        for (let item of data.items) {
-            itemsHtml += `<tr>
-                <td>${escapeHtml(item.barang)}</td>
-                <td>${formatRupiahDisplay(item.harga)}</td>
-                <td>${item.qty}</td>
-                <td>${formatRupiahDisplay(item.harga * item.qty)}</td>
-            </tr>`;
-        }
-        
-        let strukHtml = `
-            <div class="struk-card">
-                <div style="text-align: center; font-size: 48px; margin-bottom: 5px;">💄🌸</div>
-                <h3 style="text-align: center; color: #d6336c; font-size: 20px; margin: 5px 0;">YUNIMAN COSMETIC</h3>
-                <p style="text-align: center; color: #b56576; font-size: 11px; margin-bottom: 15px;">Jl. Cantik Raya No. 88 | 💖 Be Your Best Beauty</p>
-                <p>${data.waktu}</p>
-                <p>Kasir: ${escapeHtml(data.nama_kasir)}</p>
-                <hr style="border-top: 1px dashed #e2b4bd; margin: 10px 0;">
-                <table style="width: 100%; font-size: 11px; border-collapse: collapse;">
-                    <thead><tr><th>Produk</th><th>Harga</th><th>Qty</th><th>Total</th></tr></thead>
-                    <tbody>${itemsHtml}</tbody>
-                </table>
-                <hr style="border-top: 1px dashed #e2b4bd; margin: 10px 0;">
-                <p>Subtotal: ${formatRupiahDisplay(data.subtotal)}</p>
-                <p>Diskon (${data.diskon_persen}%): -${formatRupiahDisplay(data.diskon_nilai)}</p>
-                <p>PPN 11%: ${formatRupiahDisplay(data.ppn)}</p>
-                <hr style="border-top: 1px dashed #e2b4bd; margin: 10px 0;">
-                <p style="font-weight: bold; font-size: 16px; text-align: center; color: #d6336c;">💎 GRAND TOTAL: ${formatRupiahDisplay(data.grand_total)}</p>
-                <p>Bayar: ${formatRupiahDisplay(data.bayar)}</p>
-                <p>Kembalian: ${formatRupiahDisplay(data.kembalian)}</p>
-                <hr style="border-top: 1px dashed #e2b4bd; margin: 10px 0;">
-                <p style="text-align: center; margin-top: 15px; font-size: 11px; color: #b56576;">✨ Terima Kasih ✨<br>🌟 Kecantikanmu adalah prioritas kami 🌟</p>
-                <div class="btn-group-struk">
-                    <button class="btn-print-struk" onclick="printStruk()">🖨 Cetak Struk</button>
-                    <button class="btn-close-struk" onclick="tutupStruk()">✖ Tutup</button>
-                </div>
-            </div>
-        `;
-        
-        document.getElementById('strukContent').innerHTML = strukHtml;
-        modalStruk.classList.add('show');
-    }
+<?php }else{ ?>
+<div class="empty"><div class="empty-i">🔍</div><div class="empty-t">Halaman tidak ditemukan</div><a href="?page=home" class="empty-btn">🏠 Beranda</a></div>
+<?php } ?>
 
-    function printStruk() {
-        const strukCard = document.querySelector('#strukContent .struk-card');
-        const printContent = strukCard.cloneNode(true);
-        
-        // Hapus tombol dari print
-        const btns = printContent.querySelectorAll('.btn-group-struk, .btn-print-struk, .btn-close-struk');
-        btns.forEach(btn => btn.remove());
-        
-        const printWindow = window.open('', '_blank');
-        printWindow.document.write(`
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <title>🧾 Struk YUNIMAN COSMETIC</title>
-                <style>
-                    * { margin: 0; padding: 0; box-sizing: border-box; }
-                    body { 
-                        background: white; 
-                        font-family: 'Courier New', monospace;
-                        display: flex;
-                        justify-content: center;
-                        align-items: center;
-                        min-height: 100vh;
-                        padding: 20px;
-                    }
-                    .struk-card {
-                        background: #fff9f0;
-                        width: 380px;
-                        border-radius: 24px;
-                        padding: 20px;
-                        border: 1px solid #ffb7c5;
-                        margin: 0 auto;
-                    }
-                    @media print {
-                        body { padding: 0; margin: 0; }
-                        .struk-card { box-shadow: none; border: 1px solid #ccc; }
-                    }
-                </style>
-            </head>
-            <body>
-                ${printContent.outerHTML}
-            </body>
-            </html>
-        `);
-        printWindow.document.close();
-        printWindow.print();
-        
-        // Setelah print, fokus kembali ke modal
-        printWindow.onafterprint = function() {
-            printWindow.close();
-        };
-    }
+<!-- ============================================================
+     JAVASCRIPT GLOBAL
+============================================================ -->
+<script>
+// MENU TOGGLE
+function toggleMenu(){document.getElementById('mwrap').classList.toggle('open');}
+document.addEventListener('click',function(e){const m=document.getElementById('mwrap');if(m&&!m.contains(e.target))m.classList.remove('open');});
 
-    function tutupStruk() {
-        modalStruk.classList.remove('show');
-        currentStrukData = null;
-        // Kembalikan posisi scroll seperti sebelum modal terbuka
-        restoreScrollPosition();
-        // Fokus ke input nama kasir untuk transaksi berikutnya
-        setTimeout(function() {
-            namaKasirInput.focus();
-        }, 100);
-    }
+// FOTO PREVIEW (produk)
+function prevImg(input,previewId){
+  const p=document.getElementById(previewId);if(!p)return;
+  if(input.files&&input.files[0]){const r=new FileReader();r.onload=e=>{p.src=e.target.result;p.style.display='block';};r.readAsDataURL(input.files[0]);}
+}
 
-    function resetTransaksi() {
-        if (confirm('Reset semua transaksi?')) {
-            items = [];
-            diskonPersen = 0;
-            namaKasir = '';
-            namaKasirInput.value = '';
-            diskonInput.value = '0';
-            bayarDisplay.value = '';
-            updateTampilan();
-            messageArea.innerHTML = '';
-            // Fokus ke input nama kasir
-            namaKasirInput.focus();
-        }
-    }
+// PREVIEW AVATAR / FOTO PROFIL
+function previewAvatar(input){
+  if(!input.files||!input.files[0]) return;
+  const reader=new FileReader();
+  reader.onload=function(e){
+    // Tampilkan di form preview
+    const wrap=document.getElementById('av-preview-wrap');
+    let img=document.getElementById('av-preview-img');
+    const ph=document.getElementById('av-placeholder');
+    if(ph) ph.style.display='none';
+    if(img){ img.src=e.target.result; img.style.display='block'; img.style.width='100%'; img.style.height='100%'; img.style.objectFit='cover'; }
+    // Update header avatar juga jika ada
+    const hdrImg=document.querySelector('.avatar-img');
+    if(hdrImg){ hdrImg.src=e.target.result; }
+  };
+  reader.readAsDataURL(input.files[0]);
+}
 
-    // Initialize
-    updateTampilan();
-    
-    namaKasirInput.addEventListener('input', function() {
-        updateTampilan();
-    });
-    
-    document.getElementById('jumlah_item').addEventListener('keypress', function(e) {
-        if (e.key === 'Enter') tambahItem();
-    });
-    
-    diskonInput.addEventListener('keypress', function(e) {
-        if (e.key === 'Enter') terapkanDiskon();
-    });
-    
-    bayarDisplay.addEventListener('keypress', function(e) {
-        if (e.key === 'Enter') prosesBayar();
-    });
-    
-    // Tutup modal klik di luar
-    modalStruk.addEventListener('click', function(e) {
-        if (e.target === modalStruk) {
-            tutupStruk();
-        }
-    });
-    
-    // Fokus ke input nama kasir saat halaman dimuat
-    window.addEventListener('load', function() {
-        namaKasirInput.focus();
-    });
+// EDIT PRODUK MODAL
+function openEP(p){
+  const m=document.getElementById('epModal');if(!m)return;
+  document.getElementById('ep-id').value=p.id;
+  document.getElementById('ep-nama').value=p.nama||'';
+  document.getElementById('ep-merek').value=p.merek||'';
+  document.getElementById('ep-desc').value=p.deskripsi||'';
+  document.getElementById('ep-harga').value=p.harga||0;
+  document.getElementById('ep-hcoret').value=p.harga_coret||0;
+  document.getElementById('ep-stok').value=p.stok||0;
+  document.getElementById('ep-berat').value=p.berat||'';
+  document.getElementById('ep-kat').value=p.kategori||'';
+  document.getElementById('ep-aktif').value=p.aktif!=null?p.aktif:1;
+  // Reset file input
+  const fi=document.getElementById('ep-foto-inp'); if(fi) fi.value='';
+  // Tampilkan foto existing
+  const pr=document.getElementById('ep-prev');
+  const nf=document.getElementById('ep-no-foto');
+  if(p.foto && p.foto!=''){
+    if(pr){pr.src='?img='+encodeURIComponent(p.foto);pr.style.display='block';}
+    if(nf) nf.style.display='none';
+  } else {
+    if(pr) pr.style.display='none';
+    if(nf) nf.style.display='flex';
+  }
+  m.style.display='flex';
+}
+function prevProdFoto(input){
+  if(!input.files||!input.files[0]) return;
+  const r=new FileReader();
+  r.onload=function(e){
+    const pr=document.getElementById('ep-prev');
+    const nf=document.getElementById('ep-no-foto');
+    if(pr){pr.src=e.target.result;pr.style.display='block';}
+    if(nf) nf.style.display='none';
+  };
+  r.readAsDataURL(input.files[0]);
+}
+function closeEP(){const m=document.getElementById('epModal');if(m)m.style.display='none';}
+document.getElementById('epModal')?.addEventListener('click',function(e){if(e.target===this)closeEP();});
+
+// TOAST AUTO SHOW
+window.addEventListener('load',function(){
+  const t=document.getElementById('toast');
+  if(t){setTimeout(()=>t.classList.add('show'),100);setTimeout(()=>t.classList.remove('show'),3500);}
+});
+
+// BACK BUTTON dengan history fallback
+function goBack(fallback){
+  if(document.referrer && document.referrer.indexOf(window.location.hostname)!==-1){
+    history.back();
+  } else {
+    window.location.href=fallback||'?page=home';
+  }
+}
 </script>
 </body>
 </html>
